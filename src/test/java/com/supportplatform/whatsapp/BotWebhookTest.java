@@ -127,6 +127,40 @@ class BotWebhookTest extends AbstractWhatsAppIntegrationTest {
                 .isEqualTo("PROCESSED");
     }
 
+    @Test
+    void onASharedNumberTheBotAnswersOnlyChatsThatMentionTheTrigger() throws Exception {
+        MockHttpSession owner = registerTenantAndGetSession("Shared Number Co", "Owner WB4", "owner-wb4@ritarock.test", "password123");
+        UUID tenantId = extractTenantId(owner);
+        String phoneNumberId = connectWhatsApp(owner, "bot-pn-1004");
+        addPrice(owner, "DIRECT_POSTING", "Lagos or Abuja", 15_000_000);
+        jdbc.update("UPDATE tenant SET bot_enabled = TRUE, bot_trigger = 'RitaRock', bot_display_name = 'RitaRock EduConsult' WHERE id = ?",
+                tenantId);
+        String otherUser = "2348050000001";   // e.g. someone replying to a notification sent from this number
+
+        receive(text(phoneNumberId, otherUser, "wamid.S1", "Hello, I did not get my code"));
+        receive(text(phoneNumberId, otherUser, "wamid.S2", "menu"));
+        outboundMessageSender.sendPending();
+
+        assertThat(messageRepository.findByTenantIdAndWaMessageId(tenantId, "wamid.S1")).isPresent();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM bot_session WHERE tenant_id = ?", Long.class, tenantId)).isZero();
+
+        // A customer from the "Hi RitaRock" link: greeted under the bot's own name.
+        receive(text(phoneNumberId, "wamid.S3", "Hi Rita Rock!"));
+        outboundMessageSender.sendPending();
+        verify(gateway, timeout(5000)).sendButtons(any(), eq("+2348031230001"),
+                org.mockito.ArgumentMatchers.contains("Welcome to RitaRock EduConsult"), anyList());
+
+        // Once started, the chat carries on without the word.
+        receive(buttonReply(phoneNumberId, "wamid.S4", "line_nysc", "NYSC services"));
+        outboundMessageSender.sendPending();
+        verify(gateway, timeout(5000)).sendList(any(), eq("+2348031230001"), anyString(), any());
+
+        // The other person was never answered.
+        verify(gateway, never()).sendText(any(), eq("+" + otherUser), anyString());
+        verify(gateway, never()).sendButtons(any(), eq("+" + otherUser), anyString(), anyList());
+        verify(gateway, never()).sendList(any(), eq("+" + otherUser), anyString(), any());
+    }
+
     // ---- helpers ----
 
     private void addPrice(MockHttpSession owner, String service, String option, long kobo) throws Exception {
@@ -156,9 +190,13 @@ class BotWebhookTest extends AbstractWhatsAppIntegrationTest {
     }
 
     private static String text(String phoneNumberId, String id, String body) {
+        return text(phoneNumberId, "2348031230001", id, body);
+    }
+
+    private static String text(String phoneNumberId, String from, String id, String body) {
         return envelope(phoneNumberId, """
-                {"from":"2348031230001","id":"%s","timestamp":"1765440000","type":"text","text":{"body":"%s"}}
-                """.formatted(id, body));
+                {"from":"%s","id":"%s","timestamp":"1765440000","type":"text","text":{"body":"%s"}}
+                """.formatted(from, id, body));
     }
 
     /** A tap on a reply button, as Meta delivers it. */

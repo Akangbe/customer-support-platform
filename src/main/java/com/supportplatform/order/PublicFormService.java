@@ -90,7 +90,7 @@ public class PublicFormService {
         FormToken formToken = tokenRepository.findByTokenHash(hash(token))
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "This link is not valid."));
         CustomerOrder order = orderService.getEntity(formToken.getTenantId(), formToken.getOrderId());
-        String tenantName = tenantRepository.findById(formToken.getTenantId()).map(Tenant::getName).orElse("");
+        String tenantName = tenantRepository.findById(formToken.getTenantId()).map(Tenant::botName).orElse("");
         PublicFormDtos.TokenStatus status = formToken.isUsed() ? PublicFormDtos.TokenStatus.USED
                 : formToken.isExpired(Instant.now()) ? PublicFormDtos.TokenStatus.EXPIRED
                 : PublicFormDtos.TokenStatus.OPEN;

@@ -77,6 +77,18 @@ class NerdFormTest extends AbstractBotIntegrationTest {
     }
 
     @Test
+    void theFormShowsTheBotsDisplayNameWhenOneIsSet() throws Exception {
+        Nerd nerd = nerdOrder("nerd-name");
+        mockMvc.perform(get("/api/v1/public/forms/" + nerd.token()))
+                .andExpect(jsonPath("$.tenantName").value("RitaRock nerd-name"));
+
+        jdbc.update("UPDATE tenant SET bot_display_name = 'RitaRock EduConsult' WHERE id = ?", extractTenantId(nerd.owner()));
+
+        mockMvc.perform(get("/api/v1/public/forms/" + nerd.token()))
+                .andExpect(jsonPath("$.tenantName").value("RitaRock EduConsult"));
+    }
+
+    @Test
     void anExpiredLinkIsRefused() throws Exception {
         Nerd nerd = nerdOrder("nerd-3");
         jdbc.update("UPDATE form_token SET expires_at = now() - interval '1 minute' WHERE order_id = ?::uuid", nerd.orderId());

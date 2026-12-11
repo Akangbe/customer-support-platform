@@ -45,6 +45,14 @@ public class Tenant {
     @Column(name = "order_ref_prefix", nullable = false, length = 6)
     private String orderRefPrefix = "ORD";
 
+    /** When set, the bot starts only on chats that mention it; see V25. Set by an operator. */
+    @Column(name = "bot_trigger", length = 40)
+    private String botTrigger;
+
+    /** When set, the name the bot and the NERD form use instead of the workspace's. Set by an operator. */
+    @Column(name = "bot_display_name", length = 100)
+    private String botDisplayName;
+
     protected Tenant() {
     }
 
@@ -76,6 +84,15 @@ public class Tenant {
 
     public String getOrderRefPrefix() {
         return orderRefPrefix;
+    }
+
+    public String getBotTrigger() {
+        return botTrigger;
+    }
+
+    /** The name customers see from the bot: the display name if one is set, else the workspace's. */
+    public String botName() {
+        return botDisplayName == null || botDisplayName.isBlank() ? name : botDisplayName;
     }
 
     public Instant getCreatedAt() {

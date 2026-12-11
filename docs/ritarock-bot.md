@@ -150,6 +150,41 @@ To switch the bot off, set it back to `FALSE`. Messages then go to the Inbox
 as before. Orders, Prices and the simulator stay, so existing orders can
 still be worked on.
 
+## Sharing a number
+
+Until RitaRock has its own number, the bot runs on a number that also sends
+another business's notifications and codes. Two workspace settings keep the
+two apart (migration `V25`, set by hand):
+
+- **`bot_trigger`**: the bot starts only on a chat whose message contains
+  this word. Case, spaces and punctuation are ignored, so "Hi RitaRock" and
+  "rita rock" both count. Once a chat has started, it carries on without
+  the word. Everyone else who writes to the number, such as someone
+  replying to a notification, is left alone: their messages go to the
+  Inbox as before, and no bot state is kept for them.
+- **`bot_display_name`**: the name in the bot's greeting ("Welcome to …")
+  and on the NERD form, instead of the workspace's own name.
+
+```
+UPDATE tenant SET bot_trigger = 'RitaRock', bot_display_name = 'RitaRock EduConsult' WHERE id = '<uuid>';
+```
+
+Customers reach the bot through a link that fills the word in for them:
+`https://wa.me/<number, digits only>?text=Hi%20RitaRock`.
+
+Things to know:
+
+- **A returning customer must mention the word again.** This applies once
+  their conversation has been closed, because closing it resets the bot.
+- **The simulator ignores the trigger.** It always starts.
+- **Customers see the number's WhatsApp profile name**, not the display
+  name. The greeting is what tells them who they are talking to.
+- **The orders stay in the workspace that owns the number.** Moving to
+  RitaRock's own number later means a workspace for RitaRock. Orders made
+  until then remain where they are.
+
+Clearing both settings (`NULL`) returns the bot to answering every chat.
+
 ## Testing
 
 - **Backend:** these tests run against Postgres in Docker (Testcontainers):
@@ -161,6 +196,8 @@ still be worked on.
     real Meta webhook and payload formats.
   - `bot/StateMatchTest`.
   - `bot/BotStatusTest`: which workspaces see the bot screens.
+  - `bot/TriggerMatchTest`, plus the shared-number case in
+    `whatsapp/BotWebhookTest`.
 
   Run `./mvnw test`.
 - **Frontend:** `e2e/ritarock-bot.spec.ts` (Playwright). It walks the
