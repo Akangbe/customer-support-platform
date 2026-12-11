@@ -37,6 +37,14 @@ public class Tenant {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    /** Whether inbound WhatsApp messages reach the ordering bot (docs/ritarock-bot.md). Set by an operator. */
+    @Column(name = "bot_enabled", nullable = false)
+    private boolean botEnabled;
+
+    /** Printed before order numbers, e.g. "RR" in RR-10042. */
+    @Column(name = "order_ref_prefix", nullable = false, length = 6)
+    private String orderRefPrefix = "ORD";
+
     protected Tenant() {
     }
 
@@ -60,6 +68,14 @@ public class Tenant {
 
     public TenantStatus getStatus() {
         return status;
+    }
+
+    public boolean isBotEnabled() {
+        return botEnabled;
+    }
+
+    public String getOrderRefPrefix() {
+        return orderRefPrefix;
     }
 
     public Instant getCreatedAt() {

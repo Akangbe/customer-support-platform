@@ -1,5 +1,8 @@
 package com.supportplatform.common.error;
 
+import com.supportplatform.order.FormValidationException;
+import com.supportplatform.order.InvalidOrderStateException;
+
 import com.supportplatform.auth.TooManyLoginAttemptsException;
 import com.supportplatform.conversation.InvalidConversationStateException;
 import com.supportplatform.customer.CustomerAlreadyExistsException;
@@ -22,6 +25,10 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MultipartException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.server.ResponseStatusException;
@@ -118,6 +125,28 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(CustomerAlreadyExistsException.class)
     public ResponseEntity<ErrorResponse> handleCustomerAlreadyExists(CustomerAlreadyExistsException ex, HttpServletRequest request) {
         return build(HttpStatus.CONFLICT, ex.getMessage(), request, List.of());
+    }
+
+    /** A missing or malformed query parameter or form part (e.g. an unknown order status) is the caller's mistake, not a 500. */
+    @ExceptionHandler({MissingServletRequestParameterException.class, MissingServletRequestPartException.class,
+            MethodArgumentTypeMismatchException.class, MultipartException.class})
+    public ResponseEntity<ErrorResponse> handleBadRequestParameter(Exception ex, HttpServletRequest request) {
+        String message = ex instanceof MethodArgumentTypeMismatchException mismatch
+                ? "Invalid value for " + mismatch.getName()
+                : ex instanceof MissingServletRequestParameterException missing ? "Missing " + missing.getParameterName()
+                : ex instanceof MissingServletRequestPartException missingPart ? "Missing " + missingPart.getRequestPartName()
+                : "The upload could not be read";
+        return build(HttpStatus.BAD_REQUEST, message, request, List.of());
+    }
+
+    @ExceptionHandler(InvalidOrderStateException.class)
+    public ResponseEntity<ErrorResponse> handleInvalidOrderState(InvalidOrderStateException ex, HttpServletRequest request) {
+        return build(HttpStatus.CONFLICT, ex.getMessage(), request, List.of());
+    }
+
+    @ExceptionHandler(FormValidationException.class)
+    public ResponseEntity<ErrorResponse> handleFormValidation(FormValidationException ex, HttpServletRequest request) {
+        return build(HttpStatus.BAD_REQUEST, ex.getMessage(), request, ex.getFieldErrors());
     }
 
     @ExceptionHandler(InvalidConversationStateException.class)

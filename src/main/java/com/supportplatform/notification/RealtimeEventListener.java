@@ -8,6 +8,8 @@ import com.supportplatform.message.Message;
 import com.supportplatform.message.MessageEvent;
 import com.supportplatform.message.MessageService;
 import com.supportplatform.message.dto.MessageResponse;
+import com.supportplatform.order.OrderChangedEvent;
+import com.supportplatform.order.OrderService;
 import com.supportplatform.storage.AttachmentService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -41,13 +43,16 @@ public class RealtimeEventListener {
     private final ConversationService conversationService;
     private final MessageService messageService;
     private final AttachmentService attachmentService;
+    private final OrderService orderService;
 
     public RealtimeEventListener(SimpMessagingTemplate messagingTemplate, ConversationService conversationService,
-                                  MessageService messageService, AttachmentService attachmentService) {
+                                  MessageService messageService, AttachmentService attachmentService,
+                                  OrderService orderService) {
         this.messagingTemplate = messagingTemplate;
         this.conversationService = conversationService;
         this.messageService = messageService;
         this.attachmentService = attachmentService;
+        this.orderService = orderService;
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
@@ -68,6 +73,16 @@ public class RealtimeEventListener {
             messagingTemplate.convertAndSend(topicFor(event.tenantId(), "messages"), MessageResponse.from(message, attachmentId));
         } catch (Exception e) {
             log.warn("Failed to broadcast message event for {}: {}", event.messageId(), e.getMessage());
+        }
+    }
+
+    /** The order's queue row, on {@code /topic/tenants/{id}/orders}. */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onOrderChanged(OrderChangedEvent event) {
+        try {
+            messagingTemplate.convertAndSend(topicFor(event.tenantId(), "orders"), orderService.summary(event.tenantId(), event.orderId()));
+        } catch (Exception e) {
+            log.warn("Failed to broadcast order change for {}: {}", event.orderId(), e.getMessage());
         }
     }
 

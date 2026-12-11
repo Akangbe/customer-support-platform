@@ -98,6 +98,11 @@ app:
     access-key: ${STORAGE_ACCESS_KEY:minioadmin}
     secret-key: ${STORAGE_SECRET_KEY:minioadmin}
     presigned-url-ttl: ${STORAGE_PRESIGNED_URL_TTL:PT15M}
+  forms:
+    # The link the bot sends for the NERD form; %s is the token.
+    public-url-template: ${PUBLIC_FORM_URL_TEMPLATE:http://localhost:3000/f/nerd/%s}
+    # TODO(RitaRock): confirm the largest document a customer may upload.
+    max-file-size: ${PUBLIC_FORM_MAX_FILE_SIZE:25MB}
   email:
     from-address: ${SES_FROM_EMAIL:invites@localhost.dev}
     from-name: ${SES_FROM_NAME:Support Platform}

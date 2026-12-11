@@ -38,7 +38,9 @@ class ClientLoginTest extends AbstractApiKeyIntegrationTest {
             "/api/v1/users/me",
             "/api/v1/auth/login", "/api/v1/auth/register-tenant", "/api/v1/auth/accept-invite",
             "/api/v1/auth/password-reset/request", "/api/v1/auth/password-reset/confirm",
-            "/api/v1/whatsapp/webhook", "/error");
+            "/api/v1/whatsapp/webhook", "/error",
+            // The public NERD form: no session at all, its link's token is the credential.
+            "/api/v1/public/forms/{token}", "/api/v1/public/forms/{token}/files", "/api/v1/public/forms/{token}/submit");
 
     @Autowired
     @Qualifier("requestMappingHandlerMapping")

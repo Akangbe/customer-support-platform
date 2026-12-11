@@ -1,5 +1,7 @@
 package com.supportplatform.whatsapp;
 
+import com.supportplatform.message.InteractiveContent;
+
 import java.net.URI;
 import java.util.List;
 import java.util.Map;
@@ -40,6 +42,18 @@ public interface WhatsAppGateway {
      */
     SendResult sendNamedTemplate(WhatsAppConnection connection, String toPhone, String templateName,
                                   String languageCode, Map<String, String> namedParams, String buttonUrlParam);
+
+    /**
+     * A message with up to three reply buttons. The customer's tap comes back
+     * as an inbound {@code interactive.button_reply} carrying the button's id.
+     */
+    SendResult sendButtons(WhatsAppConnection connection, String toPhone, String body, List<InteractiveContent.Button> buttons);
+
+    /**
+     * A message with a button that opens a list of up to ten rows. The tap
+     * comes back as an inbound {@code interactive.list_reply} with the row id.
+     */
+    SendResult sendList(WhatsAppConnection connection, String toPhone, String body, InteractiveContent.ListMessage list);
 
     /** Link-based, not upload-first (ADR-020) — {@code link} is a short-lived presigned storage URL Meta fetches itself. */
     SendResult sendMedia(WhatsAppConnection connection, String toPhone, String mediaType, URI link, String caption);

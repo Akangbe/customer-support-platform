@@ -1,5 +1,7 @@
 package com.supportplatform.whatsapp;
 
+import com.supportplatform.message.InteractiveContent;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -64,6 +66,19 @@ public class MockWhatsAppGateway implements WhatsAppGateway {
                                          String languageCode, Map<String, String> namedParams, String buttonUrlParam) {
         log.info("[mock] template '{}' ({}) to {} with named body param(s) {}{}", templateName, languageCode, toPhone,
                 namedParams.keySet(), buttonUrlParam == null ? "" : " and a url button param");
+        return SendResult.success(mockMessageId());
+    }
+
+    @Override
+    public SendResult sendButtons(WhatsAppConnection connection, String toPhone, String body,
+                                   List<InteractiveContent.Button> buttons) {
+        log.info("[mock] {} reply button(s) to {}", buttons.size(), toPhone);
+        return SendResult.success(mockMessageId());
+    }
+
+    @Override
+    public SendResult sendList(WhatsAppConnection connection, String toPhone, String body, InteractiveContent.ListMessage list) {
+        log.info("[mock] list '{}' to {}", list.buttonLabel(), toPhone);
         return SendResult.success(mockMessageId());
     }
 

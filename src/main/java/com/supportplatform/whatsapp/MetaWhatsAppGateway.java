@@ -1,5 +1,7 @@
 package com.supportplatform.whatsapp;
 
+import com.supportplatform.message.InteractiveContent;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -138,6 +140,59 @@ public class MetaWhatsAppGateway implements WhatsAppGateway {
                 "to", toPhone,
                 "type", "template",
                 "template", template
+        );
+    }
+
+    @Override
+    public SendResult sendButtons(WhatsAppConnection connection, String toPhone, String body,
+                                   List<InteractiveContent.Button> buttons) {
+        return send(connection, buttonsPayload(toPhone, body, buttons));
+    }
+
+    @Override
+    public SendResult sendList(WhatsAppConnection connection, String toPhone, String body, InteractiveContent.ListMessage list) {
+        return send(connection, listPayload(toPhone, body, list));
+    }
+
+    /** A reply-button message, as the Cloud API takes it. Built without a network call so it can be tested. */
+    static Map<String, Object> buttonsPayload(String toPhone, String body, List<InteractiveContent.Button> buttons) {
+        List<Map<String, Object>> replyButtons = buttons.stream()
+                .<Map<String, Object>>map(b -> Map.of("type", "reply", "reply", Map.of("id", b.id(), "title", b.title())))
+                .toList();
+        return interactivePayload(toPhone, Map.of(
+                "type", "button",
+                "body", Map.of("text", body),
+                "action", Map.of("buttons", replyButtons)));
+    }
+
+    /** A list message; a row's description is left out when it has none, as Meta rejects an empty one. */
+    static Map<String, Object> listPayload(String toPhone, String body, InteractiveContent.ListMessage list) {
+        List<Map<String, Object>> sections = list.sections().stream()
+                .<Map<String, Object>>map(section -> Map.of(
+                        "title", section.title(),
+                        "rows", section.rows().stream().<Map<String, Object>>map(row -> {
+                            Map<String, Object> r = new HashMap<>();
+                            r.put("id", row.id());
+                            r.put("title", row.title());
+                            if (row.description() != null && !row.description().isBlank()) {
+                                r.put("description", row.description());
+                            }
+                            return r;
+                        }).toList()))
+                .toList();
+        return interactivePayload(toPhone, Map.of(
+                "type", "list",
+                "body", Map.of("text", body),
+                "action", Map.of("button", list.buttonLabel(), "sections", sections)));
+    }
+
+    private static Map<String, Object> interactivePayload(String toPhone, Map<String, Object> interactive) {
+        return Map.of(
+                "messaging_product", "whatsapp",
+                "recipient_type", "individual",
+                "to", toPhone,
+                "type", "interactive",
+                "interactive", interactive
         );
     }
 

@@ -28,7 +28,7 @@ public class OutboundMessageSender {
 
     private static final Logger log = LoggerFactory.getLogger(OutboundMessageSender.class);
 
-    static final int BATCH_SIZE = 20;
+    public static final int BATCH_SIZE = 20;
 
     private final MessageRepository messageRepository;
     private final MessageDispatcher dispatcher;

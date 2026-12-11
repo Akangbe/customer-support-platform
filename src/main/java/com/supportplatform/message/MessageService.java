@@ -17,8 +17,11 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Duration;
+import tools.jackson.databind.ObjectMapper;
+
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
@@ -46,13 +49,62 @@ public class MessageService {
     private final ConversationService conversationService;
     private final AttachmentService attachmentService;
     private final ApplicationEventPublisher eventPublisher;
+    private final ObjectMapper objectMapper;
 
     public MessageService(MessageRepository messageRepository, ConversationService conversationService,
-                           AttachmentService attachmentService, ApplicationEventPublisher eventPublisher) {
+                           AttachmentService attachmentService, ApplicationEventPublisher eventPublisher,
+                           ObjectMapper objectMapper) {
         this.messageRepository = messageRepository;
         this.conversationService = conversationService;
         this.attachmentService = attachmentService;
         this.eventPublisher = eventPublisher;
+        this.objectMapper = objectMapper;
+    }
+
+    /**
+     * A message from the ordering bot (docs/ritarock-bot.md), queued like an
+     * agent's reply. Unlike {@link #sendOutbound}, it never throws for a
+     * closed conversation or a shut 24-hour window: the bot often runs
+     * inside someone else's transaction (a staff member confirming a
+     * payment), and an exception escaping a {@code @Transactional} method
+     * here would mark that whole transaction rollback-only. It answers
+     * empty instead, and the caller carries on.
+     *
+     * <p>Does not touch {@code last_responder_agent_id}: the bot is not an
+     * agent, and replying must not erase which person last did.
+     */
+    @Transactional
+    public Optional<Message> sendBotMessage(UUID tenantId, UUID conversationId, String body, InteractiveContent interactive) {
+        Conversation conversation = conversationService.getWithinTenant(tenantId, conversationId);
+        if (conversation.getStatus() == ConversationStatus.CLOSED) {
+            log.info("Bot message to closed conversation {} not sent", conversationId);
+            return Optional.empty();
+        }
+        if (!isWindowOpen(conversation)) {
+            log.warn("Bot message to conversation {} not sent: outside the 24-hour window", conversationId);
+            return Optional.empty();
+        }
+        if (interactive != null && body.length() > InteractiveContent.MAX_BODY) {
+            throw new IllegalArgumentException("An interactive message body is limited to " + InteractiveContent.MAX_BODY + " characters");
+        }
+        String interactiveJson = interactive == null ? null : objectMapper.writeValueAsString(interactive);
+        Message message = messageRepository.save(Message.outboundBot(tenantId, conversationId, body, interactiveJson));
+        conversation.recordBotOutboundAt(Instant.now());
+        publishEvent(tenantId, conversationId, message.getId());
+        eventPublisher.publishEvent(new OutboundMessageQueued(tenantId, message.getId()));
+        return Optional.of(message);
+    }
+
+    /** Reads back what {@link #sendBotMessage} stored, or {@code null} for a message without buttons or a list. */
+    public InteractiveContent interactiveOf(Message message) {
+        return message.getInteractive() == null ? null
+                : objectMapper.readValue(message.getInteractive(), InteractiveContent.class);
+    }
+
+    /** The outbound messages of one conversation newer than {@code after}, oldest first — what the bot simulator shows. */
+    @Transactional(readOnly = true)
+    public List<Message> listOutboundSince(UUID tenantId, UUID conversationId, Instant after) {
+        return messageRepository.findOutboundSince(tenantId, conversationId, after);
     }
 
     /** An agent replying free-form. Persists PENDING and stops there — the outbound sender (whatsapp-domain.md §6) is what actually reaches WhatsApp. */
@@ -133,8 +185,14 @@ public class MessageService {
      */
     @Transactional
     public Message recordInbound(UUID tenantId, UUID conversationId, String waMessageId, String body) {
+        return recordInbound(tenantId, conversationId, waMessageId, body, null);
+    }
+
+    /** As above, for a tap on a reply button or list row: {@code replyId} is the id it carried. */
+    @Transactional
+    public Message recordInbound(UUID tenantId, UUID conversationId, String waMessageId, String body, String replyId) {
         return messageRepository.findByTenantIdAndWaMessageId(tenantId, waMessageId)
-                .orElseGet(() -> insertInbound(tenantId, conversationId, waMessageId, body));
+                .orElseGet(() -> insertInbound(tenantId, conversationId, waMessageId, body, replyId));
     }
 
     /**
@@ -179,9 +237,11 @@ public class MessageService {
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Message not found"));
     }
 
-    private Message insertInbound(UUID tenantId, UUID conversationId, String waMessageId, String body) {
+    private Message insertInbound(UUID tenantId, UUID conversationId, String waMessageId, String body, String replyId) {
         Conversation conversation = conversationService.getWithinTenant(tenantId, conversationId);
-        Message message = Message.inbound(tenantId, conversationId, waMessageId, body);
+        Message message = replyId == null
+                ? Message.inbound(tenantId, conversationId, waMessageId, body)
+                : Message.inboundReply(tenantId, conversationId, waMessageId, body, replyId);
         try {
             message = messageRepository.saveAndFlush(message);
         } catch (DataIntegrityViolationException raceLostToConcurrentDelivery) {

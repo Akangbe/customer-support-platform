@@ -20,9 +20,9 @@ import org.springframework.test.context.DynamicPropertySource;
  * (storage-domain.md §8), the same way the Postgres Testcontainer
  * already stands in for Neon.
  */
-abstract class AbstractStorageIntegrationTest extends AbstractIntegrationTest {
+public abstract class AbstractStorageIntegrationTest extends AbstractIntegrationTest {
 
-    static final String BUCKET = "attachments-test";
+    protected static final String BUCKET = "attachments-test";
 
     /** Same singleton-container reasoning as {@code AbstractIntegrationTest.POSTGRES} — started once, never stopped between test classes. */
     static final MinIOContainer MINIO = new MinIOContainer("minio/minio:RELEASE.2025-04-08T15-41-24Z");
