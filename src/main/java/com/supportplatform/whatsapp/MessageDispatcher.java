@@ -1,5 +1,9 @@
 package com.supportplatform.whatsapp;
 
+import com.supportplatform.customer.SimulatorCustomer;
+import com.supportplatform.message.InteractiveContent;
+import com.supportplatform.message.MessageService;
+
 import com.supportplatform.conversation.Conversation;
 import com.supportplatform.conversation.ConversationService;
 import com.supportplatform.customer.Customer;
@@ -39,10 +43,12 @@ class MessageDispatcher {
     private final CustomerService customerService;
     private final AttachmentService attachmentService;
     private final WhatsAppGateway gateway;
+    private final MessageService messageService;
 
     MessageDispatcher(MessageRepository messageRepository, WhatsAppConnectionRepository connectionRepository,
                        ConversationService conversationService, CustomerService customerService,
-                       AttachmentService attachmentService, WhatsAppGateway gateway) {
+                       AttachmentService attachmentService, WhatsAppGateway gateway, MessageService messageService) {
+        this.messageService = messageService;
         this.messageRepository = messageRepository;
         this.connectionRepository = connectionRepository;
         this.conversationService = conversationService;
@@ -58,6 +64,16 @@ class MessageDispatcher {
             return; // already handled by a previous tick, or gone
         }
 
+        Conversation conversation = conversationService.getWithinTenant(message.getTenantId(), message.getConversationId());
+        Customer customer = customerService.getWithinTenant(message.getTenantId(), conversation.getCustomerId());
+
+        // The bot simulator's pretend customer (docs/ritarock-bot.md): recorded
+        // as sent, never handed to WhatsApp, and needs no connection at all.
+        if (SimulatorCustomer.is(customer.getPhone())) {
+            message.markSent("wamid.SIM-" + UUID.randomUUID());
+            return;
+        }
+
         Optional<WhatsAppConnection> connection = connectionRepository.findByTenantId(message.getTenantId());
         if (connection.isEmpty()) {
             // Not connected is a permanent condition, not a transient failure — no point retrying.
@@ -65,8 +81,6 @@ class MessageDispatcher {
             return;
         }
 
-        Conversation conversation = conversationService.getWithinTenant(message.getTenantId(), message.getConversationId());
-        Customer customer = customerService.getWithinTenant(message.getTenantId(), conversation.getCustomerId());
         Optional<Attachment> attachment = attachmentService.findByMessageId(message.getId());
 
         SendResult result = send(connection.get(), customer, message, attachment.orElse(null));
@@ -90,6 +104,12 @@ class MessageDispatcher {
         if (attachment != null) {
             URI link = attachmentService.presignedUrlFor(attachment);
             return gateway.sendMedia(connection, customer.getPhone(), mediaTypeFor(attachment.getContentType()), link, message.getBody());
+        }
+        if (message.getInteractive() != null) {
+            InteractiveContent interactive = messageService.interactiveOf(message);
+            return interactive.buttons() != null
+                    ? gateway.sendButtons(connection, customer.getPhone(), message.getBody(), interactive.buttons())
+                    : gateway.sendList(connection, customer.getPhone(), message.getBody(), interactive.list());
         }
         if (message.getTemplateName() != null) {
             // No URL-button param here: an agent-composed template send has no

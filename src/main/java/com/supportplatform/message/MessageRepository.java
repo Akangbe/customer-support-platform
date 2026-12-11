@@ -39,4 +39,14 @@ public interface MessageRepository extends JpaRepository<Message, UUID> {
               AND m.nextAttemptAt > :now
             """)
     Optional<Instant> findNextRetryAt(@Param("now") Instant now);
+
+    @Query("""
+            SELECT m FROM Message m
+            WHERE m.tenantId = :tenantId AND m.conversationId = :conversationId
+              AND m.direction = com.supportplatform.message.MessageDirection.OUTBOUND
+              AND m.createdAt > :after
+            ORDER BY m.createdAt ASC
+            """)
+    List<Message> findOutboundSince(@Param("tenantId") UUID tenantId, @Param("conversationId") UUID conversationId,
+                                    @Param("after") Instant after);
 }

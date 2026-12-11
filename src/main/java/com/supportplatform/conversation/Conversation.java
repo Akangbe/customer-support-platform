@@ -115,6 +115,11 @@ public class Conversation {
         this.lastInboundAt = when;
     }
 
+    /** A bot reply: counts as an outbound message but leaves the last human responder as it was. */
+    public void recordBotOutboundAt(Instant when) {
+        this.lastOutboundAt = when;
+    }
+
     public void recordOutboundAt(Instant when, UUID agentId) {
         this.lastOutboundAt = when;
         this.lastResponderAgentId = agentId;

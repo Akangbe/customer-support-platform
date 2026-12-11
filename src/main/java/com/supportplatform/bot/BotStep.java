@@ -1,0 +1,25 @@
+package com.supportplatform.bot;
+
+/** Where the bot is in a chat. docs/ritarock-bot.md draws the full flow. */
+public enum BotStep {
+    START,
+    CHOOSE_LINE,
+    NYSC_SERVICE,
+    NYSC_LOCATION,
+    NYSC_STATE_TEXT,
+    NYSC_MEDICAL,
+    /** A choice RitaRock does not offer (medical professional + redeployment); offers a person. */
+    NOT_OFFERED,
+    QUOTE,
+    DETAILS_NAME,
+    DETAILS_PHONE,
+    DETAILS_EMAIL,
+    DETAILS_TEXT,
+    NERD_QUOTE,
+    NERD_FORM_SENT,
+    AWAITING_PAYMENT,
+    PAYMENT_TO_CHECK,
+    DONE,
+    /** A person has the chat; the bot says nothing until the conversation is closed. */
+    HANDED_OFF
+}

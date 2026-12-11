@@ -138,6 +138,7 @@ public class ConversationService {
         Conversation conversation = getWithinTenant(tenantId, conversationId);
         conversation.close(Instant.now());
         publishChanged(tenantId, conversation.getId());
+        eventPublisher.publishEvent(new ConversationClosedEvent(tenantId, conversation.getId()));
         return conversation;
     }
 

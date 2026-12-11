@@ -1,0 +1,174 @@
+# RitaRock WhatsApp ordering bot
+
+A rule-based bot for RitaRock's NYSC and NERD customers. It answers on
+RitaRock's WhatsApp number, quotes prices, takes the customer's details,
+creates an order and sends RitaRock's bank details. Staff check each payment
+screenshot and confirm or reject it. There is no AI: every reply comes from
+fixed rules in `bot/BotService.java`, so it costs nothing per message.
+
+Not in this version: AI replies, automatic payment confirmation, WhatsApp
+Flows, reminder templates, analytics.
+
+## How the flow works
+
+The bot answers only in workspaces where `tenant.bot_enabled` is true (see
+"Turning it on"). For every customer message it reads where that chat is up
+to (table `bot_session`), works out the reply, and saves the next step.
+
+```
+"Hi" ─► NYSC services ─► pick a service ─► where? ─► medical? ─► quote ─► name, phone, email, details ─► bank details
+    └─► NERD registration ─► quote ─► form link ─► customer fills the form ─► bank details
+                                                                     │
+                     customer sends a screenshot ─► PAYMENT_TO_CHECK ─► staff confirm ─► PAID
+                                                                       └► staff reject ─► customer asked to resend
+```
+
+### NYSC
+
+1. The customer picks a service from a list: direct posting, in-camp
+   redeployment, out-camp redeployment, in-camp PPA posting, relocation,
+   medical fitness and report.
+2. **Where:** "Lagos or Abuja" or "Another state". For "Another state" they
+   type the state; spelling slips and "kano state" are accepted. PPA posting
+   shows a list of the states RitaRock covers, each with its price.
+3. **Medical professional?** Yes uses the medical price, which is one price
+   for any state.
+   - In-camp and out-camp redeployment are not offered to medical
+     professionals. The bot says so and offers a person.
+4. **Quote:** for example "Direct posting (Other states): ₦120,000. Shall we
+   go ahead?"
+5. **Details:** full name, phone ("Use this number" or type another), email,
+   and one free-text answer.
+6. The order is created (number like `RR-10003`) and the bot sends the
+   amount and bank details.
+
+Relocation and medical fitness have no prices yet, so the bot hands those
+customers to a person.
+
+### NERD
+
+1. The bot quotes the registration price and offers a form link.
+2. The link (`/f/nerd/<token>`) opens a mobile form with 38 fields and 5
+   documents. It needs no login, works once, and expires after 7 days.
+   - The database stores only a hash of the link, never the link itself.
+   - Documents are checked by their content, not their name: photos must
+     really be images, PDFs must really be PDFs.
+3. When the form is submitted, the bot thanks the customer in the chat and
+   sends the bank details.
+4. A link that has expired, been used or belongs to a cancelled order shows
+   a page that says so. The customer types "menu" and asks again.
+
+### Payment
+
+- **Screenshot received:** an image sent while an order awaits payment moves
+  it to **Payment to check**. It then sits at the top of the Orders queue.
+- **Confirm payment** (order page): the order becomes **Paid**, and the
+  customer gets "Your payment for RR-10003 is confirmed".
+- **Reject** needs a reason. The reason goes to the customer, and their next
+  screenshot is accepted.
+- **Moving an order on:** after Paid, staff move it by hand through
+  In progress, Submitted and Done, or cancel it.
+- **Audit log:** every action is recorded, with who did it and when.
+
+### Handing over to a person
+
+The bot stops and the chat goes to the Inbox with **high priority** when:
+
+- the customer types `agent`, `person`, `human` or `staff`, or taps "Talk to
+  a person";
+- they answer the same question wrongly twice;
+- the service has no price.
+
+The bot also stays silent while a staff member is assigned to the chat.
+Closing the conversation resets the bot, so the next message starts fresh.
+
+At any point, `menu`, `start` or `restart` goes back to the first question.
+
+## Editing prices
+
+**Settings → Prices** (Owner or Admin only):
+
+- **Change a price:** edit the amount. The bot uses the new amount from the
+  next customer on. Orders already created keep the price they were quoted.
+- **Stop offering something:** switch its price off. The bot no longer lists
+  it, and customers who ask are handed to a person.
+- **Add a price:** choose the service, the option ("Lagos or Abuja", "Other
+  states" or a state name for PPA) and whether it is the medical price.
+  - Adding a price for relocation or medical fitness makes the bot stop
+    handing those off. Try it in the simulator first.
+- **Bank details:** edit them on the same screen. The account number must be
+  10 digits.
+
+Each change is recorded in the audit log.
+
+## Using the simulator
+
+**Bot simulator** in the side menu (Owner or Admin) runs the real bot code
+in a chat window, without WhatsApp:
+
+- Type as a customer ("Hi"). Tap the reply buttons, or open lists with their
+  button.
+- Orders it creates are real orders in your workspace, for the pretend
+  customer **+999 000 000 001**. Cancel them when you are done. Nothing
+  is ever sent to WhatsApp for that number.
+- The right-hand panel shows where the bot is, what it has collected, and
+  the order with a link to it.
+- **Send a fake payment screenshot** stands in for a customer's screenshot.
+  Then confirm or reject it on the order page; the bot's reply appears in
+  the chat within a few seconds.
+- **Skip the form** fills the NERD form with sample answers, so you do not
+  have to type 38 fields.
+- **Reset chat** starts over.
+
+## Turning it on (once, by hand)
+
+1. Deploy the backend. Flyway migration `V24` adds the tables.
+2. Set these on the backend:
+   - `PUBLIC_FORM_URL_TEMPLATE`: the address of the form page, for example
+     `https://<frontend>/f/nerd/%s`.
+   - `PUBLIC_FORM_MAX_FILE_SIZE`: largest upload, default 25MB.
+3. Run the seed script for RitaRock's workspace. It turns the bot on, sets
+   the `RR` order prefix, and loads the prices and bank details:
+
+   ```
+   psql "$DATABASE_URL" -v tenant_id="'<RitaRock tenant uuid>'" -f scripts/seed-ritarock-bot.sql
+   ```
+
+   It is safe to run twice: it leaves prices already there alone.
+4. Check the prices on the Prices screen, then walk a NYSC order and a NERD
+   order through the simulator before customers write in.
+
+To turn the bot off: `UPDATE tenant SET bot_enabled = FALSE WHERE id = '<uuid>';`.
+Messages then go to the Inbox as before.
+
+## Testing
+
+- **Backend:** these tests run against Postgres in Docker (Testcontainers):
+  - `bot/BotQuoteTest`: every price path.
+  - `bot/BotOrderFlowTest`: payment, hand-off and roles.
+  - `order/NerdFormTest`: links, validation and file checks.
+  - `order/OrderTenantIsolationTest`.
+  - `whatsapp/BotWebhookTest` and `whatsapp/MetaInteractivePayloadTest`:
+    real Meta webhook and payload formats.
+  - `bot/StateMatchTest`.
+
+  Run `./mvnw test`.
+- **Frontend:** `e2e/ritarock-bot.spec.ts` (Playwright). It walks the
+  simulator to a confirmed NYSC order and fills the NERD form end to end. It
+  needs the backend running with WhatsApp in mock mode, and the frontend in
+  `http` mode, then `npm run test:e2e`. `E2E_BASE_URL` overrides
+  `http://localhost:3005`.
+
+Each test makes its own workspace, so the tests can run against a database
+that already has data.
+
+## Open questions (TODOs in the code)
+
+| Question | Where | Until answered |
+|---|---|---|
+| Prices for relocation and medical fitness & report | `scripts/seed-ritarock-bot.sql`, `BotService.nyscService` | A person handles these |
+| Does ₦170,000 for medical professionals apply in every state? | `scripts/seed-ritarock-bot.sql` | One medical price for any state |
+| Is "Bank78" the real bank name? | `scripts/seed-ritarock-bot.sql` | Shown as "Bank78" |
+| Which details each NYSC service needs | `BotService.detailsName` | Full name, phone, email, one free-text answer |
+| Which NERD fields are optional | `NerdFormDefinition.OPTIONAL_KEYS` | All 38 required |
+| Largest document a customer may upload | `application.yml` `app.forms.max-file-size` | 25MB |

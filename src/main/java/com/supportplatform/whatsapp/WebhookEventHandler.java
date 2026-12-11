@@ -4,6 +4,7 @@ import com.supportplatform.conversation.Conversation;
 import com.supportplatform.conversation.ConversationService;
 import com.supportplatform.customer.Customer;
 import com.supportplatform.customer.CustomerService;
+import com.supportplatform.message.InboundMessageRecorded;
 import com.supportplatform.message.Message;
 import com.supportplatform.message.MessageService;
 import com.supportplatform.notification.NotificationLogService;
@@ -152,15 +153,53 @@ class WebhookEventHandler {
         Customer customer = customerService.findOrCreateFromInbound(tenantId, "+" + from, profileName);
         Conversation conversation = conversationService.findOrOpenForCustomer(tenantId, customer.getId());
 
+        InboundMessageRecorded recorded;
         if (MEDIA_TYPES.contains(type)) {
-            handleInboundMedia(connection, conversation.getId(), message, type, waMessageId);
+            recorded = handleInboundMedia(connection, conversation.getId(), customer.getId(), message, type, waMessageId);
+        } else if (readReply(message) instanceof Reply reply) {
+            Message saved = messageService.recordInbound(tenantId, conversation.getId(), waMessageId, reply.title(), reply.id());
+            recorded = new InboundMessageRecorded(tenantId, conversation.getId(), customer.getId(), saved.getId(),
+                    InboundMessageRecorded.Kind.REPLY, reply.title(), reply.id(), null);
         } else {
             String body = message.path("text").path("body").asText("");
-            messageService.recordInbound(tenantId, conversation.getId(), waMessageId, body);
+            Message saved = messageService.recordInbound(tenantId, conversation.getId(), waMessageId, body);
+            recorded = new InboundMessageRecorded(tenantId, conversation.getId(), customer.getId(), saved.getId(),
+                    InboundMessageRecorded.Kind.TEXT, body, null, null);
         }
+        // The bot answers after this transaction commits, so a bot fault can
+        // never cost the customer's message itself.
+        eventPublisher.publishEvent(recorded);
     }
 
-    private void handleInboundMedia(WhatsAppConnection connection, UUID conversationId, JsonNode message, String type, String waMessageId) {
+    private record Reply(String id, String title) {
+    }
+
+    /**
+     * A tap on a reply button ({@code interactive.button_reply}), a list row
+     * ({@code interactive.list_reply}), or a template's quick-reply button
+     * ({@code button}); {@code null} for anything else.
+     */
+    private static Reply readReply(JsonNode message) {
+        String type = message.path("type").asText("");
+        if ("interactive".equals(type)) {
+            JsonNode interactive = message.path("interactive");
+            String kind = interactive.path("type").asText("");
+            JsonNode reply = interactive.path(kind);
+            if (("button_reply".equals(kind) || "list_reply".equals(kind)) && reply.hasNonNull("id")) {
+                return new Reply(reply.path("id").asText(), reply.path("title").asText(""));
+            }
+            return null;
+        }
+        if ("button".equals(type)) {
+            JsonNode button = message.path("button");
+            String text = button.path("text").asText("");
+            return new Reply(button.path("payload").asText(text), text);
+        }
+        return null;
+    }
+
+    private InboundMessageRecorded handleInboundMedia(WhatsAppConnection connection, UUID conversationId, UUID customerId,
+                                                      JsonNode message, String type, String waMessageId) {
         JsonNode mediaNode = message.path(type);
         String mediaId = mediaNode.path("id").asText();
         String caption = mediaNode.path("caption").asText("");
@@ -171,6 +210,9 @@ class WebhookEventHandler {
 
         Message savedMessage = messageService.recordInbound(connection.getTenantId(), conversationId, waMessageId, caption);
         attachment.linkToMessage(savedMessage.getId());
+        return new InboundMessageRecorded(connection.getTenantId(), conversationId, customerId, savedMessage.getId(),
+                "image".equals(type) ? InboundMessageRecorded.Kind.IMAGE : InboundMessageRecorded.Kind.OTHER_MEDIA,
+                caption, null, attachment.getId());
     }
 
     /**
