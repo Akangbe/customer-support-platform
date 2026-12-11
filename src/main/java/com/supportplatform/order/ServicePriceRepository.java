@@ -13,4 +13,6 @@ public interface ServicePriceRepository extends JpaRepository<ServicePrice, UUID
     List<ServicePrice> findAllByTenantIdAndServiceAndActiveTrueOrderBySortOrderAsc(UUID tenantId, ServiceCode service);
 
     Optional<ServicePrice> findByIdAndTenantId(UUID id, UUID tenantId);
+
+    boolean existsByTenantId(UUID tenantId);
 }

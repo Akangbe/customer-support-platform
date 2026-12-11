@@ -127,19 +127,28 @@ in a chat window, without WhatsApp:
    - `PUBLIC_FORM_URL_TEMPLATE`: the address of the form page, for example
      `https://<frontend>/f/nerd/%s`.
    - `PUBLIC_FORM_MAX_FILE_SIZE`: largest upload, default 25MB.
-3. Run the seed script for RitaRock's workspace. It turns the bot on, sets
-   the `RR` order prefix, and loads the prices and bank details:
+3. Run the seed script for RitaRock's workspace. It loads the prices and
+   bank details and sets the `RR` order prefix. It does **not** switch the
+   bot on: customers keep reaching people.
 
    ```
-   psql "$DATABASE_URL" -v tenant_id="'<RitaRock tenant uuid>'" -f scripts/seed-ritarock-bot.sql
+   psql "$DATABASE_URL" -v tenant_id=<RitaRock tenant uuid> -f scripts/seed-ritarock-bot.sql
    ```
 
-   It is safe to run twice: it leaves prices already there alone.
-4. Check the prices on the Prices screen, then walk a NYSC order and a NERD
-   order through the simulator before customers write in.
+   Pass the id as it is, without quotes. It is safe to run twice: it leaves
+   prices already there alone.
+4. Orders, Prices and the Bot simulator now appear for that workspace, and
+   only for workspaces with prices. Check the prices, then walk a NYSC order
+   and a NERD order through the simulator.
+5. Switch the bot on. From the next message, customers get the bot:
 
-To turn the bot off: `UPDATE tenant SET bot_enabled = FALSE WHERE id = '<uuid>';`.
-Messages then go to the Inbox as before.
+   ```
+   UPDATE tenant SET bot_enabled = TRUE WHERE id = '<RitaRock tenant uuid>';
+   ```
+
+To switch the bot off, set it back to `FALSE`. Messages then go to the Inbox
+as before. Orders, Prices and the simulator stay, so existing orders can
+still be worked on.
 
 ## Testing
 
@@ -151,10 +160,12 @@ Messages then go to the Inbox as before.
   - `whatsapp/BotWebhookTest` and `whatsapp/MetaInteractivePayloadTest`:
     real Meta webhook and payload formats.
   - `bot/StateMatchTest`.
+  - `bot/BotStatusTest`: which workspaces see the bot screens.
 
   Run `./mvnw test`.
 - **Frontend:** `e2e/ritarock-bot.spec.ts` (Playwright). It walks the
-  simulator to a confirmed NYSC order and fills the NERD form end to end. It
+  simulator to a confirmed NYSC order, fills the NERD form end to end, and
+  checks a workspace without the bot does not see its screens. It
   needs the backend running with WhatsApp in mock mode, and the frontend in
   `http` mode, then `npm run test:e2e`. `E2E_BASE_URL` overrides
   `http://localhost:3005`.

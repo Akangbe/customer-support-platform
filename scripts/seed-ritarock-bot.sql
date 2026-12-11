@@ -1,8 +1,13 @@
--- Turns the WhatsApp ordering bot on for RitaRock's workspace and loads its
--- price list and bank details (docs/ritarock-bot.md).
+-- Sets RitaRock's workspace up for the WhatsApp ordering bot: loads its
+-- price list and bank details, and the RR order prefix (docs/ritarock-bot.md).
+-- Orders, Prices and the Bot simulator then appear in the app.
+--
+-- It does NOT switch the bot on: real customers keep reaching people until
+-- the flows have been checked in the simulator. Then, by hand:
+--   UPDATE tenant SET bot_enabled = TRUE WHERE id = '<RitaRock tenant uuid>';
 --
 -- Run by hand, once, after RitaRock's workspace exists:
---   psql "$DATABASE_URL" -v tenant_id="'<RitaRock tenant uuid>'" -f scripts/seed-ritarock-bot.sql
+--   psql "$DATABASE_URL" -v tenant_id=<RitaRock tenant uuid> -f scripts/seed-ritarock-bot.sql
 --
 -- Safe to re-run: prices already present are left as they are, so edits made
 -- on the Prices screen are kept.
@@ -16,7 +21,7 @@
 
 BEGIN;
 
-UPDATE tenant SET bot_enabled = TRUE, order_ref_prefix = 'RR' WHERE id = :'tenant_id'::uuid;
+UPDATE tenant SET order_ref_prefix = 'RR' WHERE id = :'tenant_id'::uuid;
 
 INSERT INTO service_price (tenant_id, service, option, is_medical, price_kobo, sort_order)
 SELECT :'tenant_id'::uuid, v.service, v.option, v.is_medical, v.naira * 100, v.sort_order
