@@ -20,6 +20,7 @@ import com.supportplatform.order.PublicFormService;
 import com.supportplatform.order.ServiceCode;
 import com.supportplatform.order.ServicePrice;
 import com.supportplatform.order.TenantPaymentDetails;
+import com.supportplatform.tenant.Tenant;
 import com.supportplatform.tenant.TenantRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -114,10 +115,37 @@ public class BotService {
     /** From a real WhatsApp message, after it is committed: its own transaction, so a fault cannot touch the message. */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void handleInNewTransaction(BotInput input) {
-        boolean enabled = tenantRepository.findById(input.tenantId()).map(t -> t.isBotEnabled()).orElse(false);
-        if (enabled) {
+        Tenant tenant = tenantRepository.findById(input.tenantId()).orElse(null);
+        if (tenant != null && tenant.isBotEnabled() && startsOrContinues(tenant, input)) {
             run(input);
         }
+    }
+
+    /**
+     * On a number shared with other uses (a trigger is set), the bot starts
+     * only on a chat that mentions the trigger, and leaves every other chat
+     * alone, without even recording a session. A chat it has started carries
+     * on without the word.
+     */
+    private boolean startsOrContinues(Tenant tenant, BotInput input) {
+        String trigger = tenant.getBotTrigger();
+        if (trigger == null || trigger.isBlank()) {
+            return true;
+        }
+        boolean started = session(input.tenantId(), input.conversationId())
+                .map(s -> s.getStep() != BotStep.START)
+                .orElse(false);
+        return started || (input.kind() == InboundMessageRecorded.Kind.TEXT && mentions(input.text(), trigger));
+    }
+
+    /** "Hi RitaRock", "rita rock" and "RITAROCK!" all mention "RitaRock": case, spaces and punctuation are ignored. */
+    static boolean mentions(String text, String trigger) {
+        String word = lettersAndDigits(trigger);
+        return !word.isEmpty() && lettersAndDigits(text).contains(word);
+    }
+
+    private static String lettersAndDigits(String value) {
+        return value == null ? "" : value.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]", "");
     }
 
     /** From the simulator, which runs whether or not the tenant has the bot turned on. */
@@ -661,7 +689,7 @@ public class BotService {
     }
 
     private String tenantName(Turn t) {
-        return tenantRepository.findById(t.input.tenantId()).map(tenant -> tenant.getName()).orElse("us");
+        return tenantRepository.findById(t.input.tenantId()).map(Tenant::botName).orElse("us");
     }
 
     private String write(Map<String, Object> data) {
