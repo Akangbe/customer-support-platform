@@ -53,6 +53,19 @@ public class UserController {
         return InviteUserResponse.from(invited);
     }
 
+    @PostMapping("/{id}/resend-invite")
+    public InviteUserResponse resendInvite(@AuthenticationPrincipal AuthenticatedPrincipal principal, @PathVariable UUID id) {
+        return InviteUserResponse.from(
+                userService.resendInvite(principal.getTenantId(), principal.getUserId(), principal.getRole(), id));
+    }
+
+    @PostMapping("/{id}/remove")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void remove(@AuthenticationPrincipal AuthenticatedPrincipal principal, @PathVariable UUID id) {
+        userService.remove(principal.getTenantId(), principal.getUserId(), principal.getRole(), id);
+        sessionRevocations.revokeExisting(id);
+    }
+
     @PatchMapping("/{id}/role")
     public UserSummaryResponse changeRole(@AuthenticationPrincipal AuthenticatedPrincipal principal,
                                            @PathVariable UUID id, @Valid @RequestBody ChangeRoleRequest request) {

@@ -49,7 +49,7 @@ two independent tenants to prove isolation against.
 | `password_hash` | text, nullable | Null while `PENDING` (no password set yet) |
 | `name` | text, not null | |
 | `role` | enum: `OWNER`, `ADMIN`, `MANAGER`, `AGENT` | One role per user, no multi-role |
-| `status` | enum: `PENDING`, `ACTIVE`, `DISABLED` | |
+| `status` | enum: `PENDING`, `ACTIVE`, `DISABLED`, `REMOVED` | |
 | `invite_token` | text, nullable, unique when present | Set on invite, cleared on activation |
 | `invite_token_expires_at` | timestamptz, nullable | |
 | `created_at`, `updated_at` | timestamptz, not null | |
@@ -63,6 +63,17 @@ PENDING ──accept-invite (sets password)──▶ ACTIVE ──disable──�
                                               └────── re-enable ───┘
 ```
 
+**Removing** (`POST /api/v1/users/{id}/remove`) works from any status and is
+permanent. The row stays, because messages, orders and the audit log point to
+it, but it becomes `REMOVED`: it leaves every list, can no longer be managed,
+and its email is replaced so the address can be invited or registered again,
+here or in another tenant. Open conversations and orders go back to unassigned.
+
+**Resending an invite** (`POST /api/v1/users/{id}/resend-invite`) replaces the
+token and its 7-day expiry for anyone who has not set a password. Enabling such
+a person does the same, since making them `ACTIVE` would leave an account that
+nobody can sign in to.
+
 Registering a tenant creates its Owner directly in `ACTIVE` (no invite
 step for the first user — there's no one to invite them yet).
 
@@ -73,8 +84,8 @@ roles in v1 (Rule 5 — no speculative flexibility without a validated need).
 
 | Action | Owner | Admin | Manager | Agent |
 |---|:---:|:---:|:---:|:---:|
-| Invite / view / disable a Manager or Agent | ✓ | ✓ | ✗ | ✗ |
-| Invite / view / disable an Owner or Admin | ✓ | ✗ | ✗ | ✗ |
+| Invite / view / disable / remove a Manager or Agent | ✓ | ✓ | ✗ | ✗ |
+| Invite / view / disable / remove an Owner or Admin | ✓ | ✗ | ✗ | ✗ |
 | Change own password, view own profile | ✓ | ✓ | ✓ | ✓ |
 | Connect/manage WhatsApp, workspace config | ✓ | ✓ | ✗ | ✗ |
 | Assign conversations, monitor agents *(Phase 4+)* | ✓ | ✓ | ✓ | ✗ |
@@ -118,9 +129,9 @@ POST /api/v1/auth/accept-invite  { token, password }
   → validates token + expiry, sets password_hash, status → ACTIVE
 ```
 
-A session keeps the role and status it signed in with, so three changes end a
-user's existing sessions at once: disabling them, changing their role, and
-resetting their password (`SessionRevocations`). Their open WebSocket connections
+A session keeps the role and status it signed in with, so four changes end a
+user's existing sessions at once: disabling them, removing them, changing their
+role, and resetting their password (`SessionRevocations`). Their open WebSocket connections
 close at the same moment (`UserSocketSessions`), since a socket makes no further
 requests for the security filter to check. Enabling a user again does not bring
 an ended session back. Passwords are limited to 72 bytes (`@FitsBcrypt`), because

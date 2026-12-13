@@ -21,6 +21,7 @@ import java.util.Locale;
 import java.util.UUID;
 
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
+import static org.springframework.http.HttpStatus.CONFLICT;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 
 /**
@@ -102,7 +103,20 @@ public class UserService {
     public List<User> listClientUsers(UUID tenantId, UserRole actingRole, UUID clientAccountId) {
         requireOwnerOrAdmin(actingRole);
         requireClientAccount(tenantId, clientAccountId);
-        return userRepository.findAllByTenantIdAndClientAccountId(tenantId, clientAccountId);
+        return userRepository.findAllByTenantIdAndClientAccountIdAndStatusNot(tenantId, clientAccountId, UserStatus.REMOVED);
+    }
+
+    /** Sends a new link to someone who has not joined yet, whether or not the old one has expired. */
+    @Transactional
+    public User resendInvite(UUID actingTenantId, UUID actorUserId, UserRole actingRole, UUID targetUserId) {
+        User target = getWithinTenant(actingTenantId, targetUserId);
+        requireCanManage(actingRole, target.getRole());
+        if (target.hasJoined()) {
+            throw new ResponseStatusException(CONFLICT, "This person has already joined.");
+        }
+
+        renewInvite(target, actorUserId);
+        return target;
     }
 
     @Transactional
@@ -117,7 +131,7 @@ public class UserService {
 
     @Transactional(readOnly = true)
     public List<User> listByTenant(UUID tenantId) {
-        return userRepository.findAllByTenantIdAndRoleNot(tenantId, UserRole.CLIENT);
+        return userRepository.findAllByTenantIdAndRoleNotAndStatusNot(tenantId, UserRole.CLIENT, UserStatus.REMOVED);
     }
 
     @Transactional
@@ -128,6 +142,7 @@ public class UserService {
     @Transactional(readOnly = true)
     public User getWithinTenant(UUID tenantId, UUID userId) {
         return userRepository.findByIdAndTenantId(userId, tenantId)
+                .filter(user -> user.getStatus() != UserStatus.REMOVED)
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "User not found"));
     }
 
@@ -162,11 +177,34 @@ public class UserService {
         return target;
     }
 
+    /**
+     * Permanent, unlike {@link #disable}. The conversations and orders the
+     * person was working on go back to unassigned, in this same transaction,
+     * through {@link UserRemovedEvent}.
+     */
+    @Transactional
+    public void remove(UUID actingTenantId, UUID actorUserId, UserRole actingRole, UUID targetUserId) {
+        User target = getWithinTenant(actingTenantId, targetUserId);
+        requireCanManage(actingRole, target.getRole());
+
+        guardLastOwner(target);
+        String email = target.getEmail();
+        target.remove();
+
+        publish(actingTenantId, actorUserId, AuditAction.USER_REMOVED, target.getId(), "Removed " + email);
+        eventPublisher.publishEvent(new UserRemovedEvent(actingTenantId, target.getId()));
+    }
+
+    /** Someone who never joined has no password, so they get a new invite instead of an account nobody can open. */
     @Transactional
     public User enable(UUID actingTenantId, UUID actorUserId, UserRole actingRole, UUID targetUserId) {
         User target = getWithinTenant(actingTenantId, targetUserId);
         requireCanManage(actingRole, target.getRole());
 
+        if (!target.hasJoined()) {
+            renewInvite(target, actorUserId);
+            return target;
+        }
         target.enable();
 
         publish(actingTenantId, actorUserId, AuditAction.USER_ENABLED, target.getId(), "Enabled " + target.getEmail());
@@ -213,6 +251,13 @@ public class UserService {
         if (activeOwners <= 1) {
             throw new LastOwnerException();
         }
+    }
+
+    private void renewInvite(User target, UUID actorUserId) {
+        target.renewInvite(generateToken(), Instant.now().plus(INVITE_TOKEN_TTL));
+        publish(target.getTenantId(), actorUserId, AuditAction.USER_INVITED, target.getId(),
+                "Sent a new invitation to " + target.getEmail());
+        eventPublisher.publishEvent(new UserInvitedEvent(target.getTenantId(), target.getId()));
     }
 
     private void publish(UUID tenantId, UUID actorUserId, AuditAction action, UUID targetUserId, String detail) {
