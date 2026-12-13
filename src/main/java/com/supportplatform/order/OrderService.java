@@ -117,6 +117,7 @@ public class OrderService {
         paymentRepository.findAllByOrderIdOrderBySubmittedAtDesc(orderId).forEach(OrderPayment::supersede);
         paymentRepository.save(new OrderPayment(tenantId, orderId, attachmentId));
         changed(order);
+        eventPublisher.publishEvent(new PaymentReceivedEvent(tenantId, orderId));
         return order;
     }
 
