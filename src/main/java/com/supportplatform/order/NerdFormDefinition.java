@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
  */
 public final class NerdFormDefinition {
 
-    public enum Type { TEXT, EMAIL, PHONE, DATE, NIN, SELECT, TEXTAREA }
+    public enum Type { TEXT, EMAIL, PHONE, DATE, NIN, SELECT, TEXTAREA, PASSWORD }
 
     public record FieldDef(String key, String label, String section, Type type, List<String> options) {
     }

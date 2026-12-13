@@ -11,6 +11,9 @@ public enum BotStep {
     /** A choice RitaRock does not offer (medical professional + redeployment); offers a person. */
     NOT_OFFERED,
     QUOTE,
+    /** The NYSC form link is out; the bot waits for the form. */
+    NYSC_FORM_SENT,
+    /** Retired: chat questions the form replaced. Kept because chats saved at these steps must still load. */
     DETAILS_NAME,
     DETAILS_PHONE,
     DETAILS_EMAIL,

@@ -16,7 +16,7 @@ The bot answers only in workspaces where `tenant.bot_enabled` is true (see
 to (table `bot_session`), works out the reply, and saves the next step.
 
 ```
-"Hi" ─► NYSC services ─► pick a service ─► where? ─► medical? ─► quote ─► name, phone, email, details ─► bank details
+"Hi" ─► NYSC services ─► pick a service ─► where? ─► medical? ─► quote ─► form link ─► customer fills the form ─► bank details
     └─► NERD registration ─► quote ─► form link ─► customer fills the form ─► bank details
                                                                      │
                      customer sends a screenshot ─► PAYMENT_TO_CHECK ─► staff confirm ─► PAID
@@ -37,13 +37,40 @@ to (table `bot_session`), works out the reply, and saves the next step.
      professionals. The bot says so and offers a person.
 4. **Quote:** for example "Direct posting (Other states): ₦120,000. Shall we
    go ahead?"
-5. **Details:** full name, phone ("Use this number" or type another), email,
-   and one free-text answer.
-6. The order is created (number like `RR-10003`) and the bot sends the
-   amount and bank details.
+5. The order is created (number like `RR-10003`) and the bot sends a link to
+   a secure form (`/f/nysc/<token>`, same rules as the NERD link below). It
+   asks for:
+   - full name, course, state of origin, preferred state;
+   - the **call-up number** for direct posting, the **state code** for
+     redeployment and PPA posting;
+   - the customer's NYSC portal email and password.
+
+   Preferred state lists only the states the quoted price covers.
+6. When the form is submitted, the bot sends the amount and bank details.
+
+**The portal password** is asked for only in the form, never in the chat:
+
+- it is encrypted in the database, like every other answer;
+- the order page hides it. An Owner or Admin can open it with **Show**, and
+  each view goes in the audit log. Agents cannot open it;
+- it is deleted when the order is moved to Done or cancelled;
+- the customer's phone keeps a draft of the form, but not the password.
 
 Relocation and medical fitness have no prices yet, so the bot hands those
 customers to a person.
+
+### Typing instead of tapping
+
+Customers can type the answer to any question (`bot/TypedReply.java`):
+
+- "NYSC" or "NERD", also inside a first message such as "Hi, I want NYSC";
+- a service name ("direct posting", "out camp", "PPA");
+- a state name;
+- "yes", "ok", "continue" to go ahead, and "no" to go back to the menu.
+
+The lists are fixed. "Redeployment" alone is asked again, because it does not
+say which camp. "Ok" is not taken as a yes to "Are you a medical
+professional?", because that answer sets the price.
 
 ### NERD
 
@@ -78,6 +105,9 @@ The bot stops and the chat goes to the Inbox with **high priority** when:
   a person";
 - they answer the same question wrongly twice;
 - the service has no price.
+
+The customer is told: "This is noted! A member of our team will reply to you
+here shortly. Thank you."
 
 The bot also stays silent while a staff member is assigned to the chat.
 Closing the conversation resets the bot, so the next message starts fresh.
@@ -116,8 +146,7 @@ in a chat window, without WhatsApp:
 - **Send a fake payment screenshot** stands in for a customer's screenshot.
   Then confirm or reject it on the order page; the bot's reply appears in
   the chat within a few seconds.
-- **Skip the form** fills the NERD form with sample answers, so you do not
-  have to type 38 fields.
+- **Skip the form** fills the NYSC or NERD form with sample answers.
 - **Reset chat** starts over.
 
 ## Turning it on (once, by hand)
@@ -125,7 +154,8 @@ in a chat window, without WhatsApp:
 1. Deploy the backend. Flyway migration `V24` adds the tables.
 2. Set these on the backend:
    - `PUBLIC_FORM_URL_TEMPLATE`: the address of the form page, for example
-     `https://<frontend>/f/nerd/%s`.
+     `https://<frontend>/f/nerd/%s`. NYSC links use the same address with
+     `/f/nysc/` in place of `/f/nerd/`.
    - `PUBLIC_FORM_MAX_FILE_SIZE`: largest upload, default 25MB.
 3. Run the seed script for RitaRock's workspace. It loads the prices and
    bank details and sets the `RR` order prefix. It does **not** switch the
@@ -191,6 +221,9 @@ Clearing both settings (`NULL`) returns the bot to answering every chat.
   - `bot/BotQuoteTest`: every price path.
   - `bot/BotOrderFlowTest`: payment, hand-off and roles.
   - `order/NerdFormTest`: links, validation and file checks.
+  - `order/NyscFormTest`: the questions per service, and who can see the
+    portal password.
+  - `bot/TypedReplyTest` and `bot/BotTypedReplyTest`: typed answers.
   - `order/OrderTenantIsolationTest`.
   - `whatsapp/BotWebhookTest` and `whatsapp/MetaInteractivePayloadTest`:
     real Meta webhook and payload formats.
@@ -217,6 +250,6 @@ that already has data.
 | Prices for relocation and medical fitness & report | `scripts/seed-ritarock-bot.sql`, `BotService.nyscService` | A person handles these |
 | Does ₦170,000 for medical professionals apply in every state? | `scripts/seed-ritarock-bot.sql` | One medical price for any state |
 | Is "Bank78" the real bank name? | `scripts/seed-ritarock-bot.sql` | Shown as "Bank78" |
-| Which details each NYSC service needs | `BotService.detailsName` | Full name, phone, email, one free-text answer |
+| Which details PPA posting needs | `NyscFormDefinition.fieldsFor` | Same form as redeployment |
 | Which NERD fields are optional | `NerdFormDefinition.OPTIONAL_KEYS` | All 38 required |
 | Largest document a customer may upload | `application.yml` `app.forms.max-file-size` | 25MB |

@@ -160,12 +160,9 @@ public abstract class AbstractBotIntegrationTest extends AbstractStorageIntegrat
         return pick(session, "svc_" + service);
     }
 
-    /** From a quote to an order awaiting payment, giving every detail the bot asks for. */
+    /** From a quote to an order awaiting payment, with the form filled in with sample answers. */
     protected JsonNode acceptAndGiveDetails(MockHttpSession session) throws Exception {
         tap(session, "quote_yes");
-        text(session, "Ada Okafor");
-        tap(session, "phone_same");
-        text(session, "ada@example.com");
-        return text(session, "Call-up number NYSC/ABC/2026/001");
+        return send(session, Map.of("type", "FORM_SUBMITTED"));
     }
 }

@@ -33,7 +33,8 @@ public record OrderDetailResponse(
         List<Payment> payments,
         FormStatus formStatus
 ) {
-    public record Field(String key, String label, String section, String value) {
+    /** {@code secret}: the answer is kept but {@code value} is empty; an Owner or Admin asks for it separately. */
+    public record Field(String key, String label, String section, String value, boolean secret) {
     }
 
     public record File(UUID id, OrderFileKind kind, String fileName, String mime, long sizeBytes, URI downloadUrl) {

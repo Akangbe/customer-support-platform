@@ -2,7 +2,7 @@ package com.supportplatform.bot;
 
 import com.supportplatform.conversation.ConversationClosedEvent;
 import com.supportplatform.message.InboundMessageRecorded;
-import com.supportplatform.order.NerdFormSubmittedEvent;
+import com.supportplatform.order.FormSubmittedEvent;
 import com.supportplatform.order.OrderPaymentDecidedEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -47,7 +47,7 @@ public class BotEventListener {
     }
 
     @EventListener
-    public void onFormSubmitted(NerdFormSubmittedEvent event) {
+    public void onFormSubmitted(FormSubmittedEvent event) {
         botService.formSubmitted(event.tenantId(), event.orderId());
     }
 

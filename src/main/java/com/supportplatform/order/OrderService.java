@@ -17,6 +17,7 @@ import com.supportplatform.user.UserStatus;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -27,6 +28,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -215,6 +217,7 @@ public class OrderService {
         CustomerOrder order = lock(tenantId, orderId);
         OrderStatus before = order.getStatus();
         order.advanceTo(next);
+        forgetPasswordOnceClosed(order);
         audit(order, actorUserId, AuditAction.ORDER_STATUS_CHANGED,
                 "Moved " + order.getRef() + " from " + before + " to " + next);
         return detail(order);
@@ -224,8 +227,37 @@ public class OrderService {
     public OrderDetailResponse cancel(UUID tenantId, UUID actorUserId, UUID orderId, String reason) {
         CustomerOrder order = lock(tenantId, orderId);
         order.cancel(reason.trim());
+        forgetPasswordOnceClosed(order);
         audit(order, actorUserId, AuditAction.ORDER_CANCELLED, "Cancelled " + order.getRef() + ": " + reason.trim());
         return detail(order);
+    }
+
+    /**
+     * The customer's NYSC portal password. Owner and Admin only, and each
+     * look is audited; the order page itself says only that there is one.
+     */
+    @Transactional
+    public String revealPortalPassword(UUID tenantId, UUID actorUserId, UserRole role, UUID orderId) {
+        if (role != UserRole.OWNER && role != UserRole.ADMIN) {
+            throw new AccessDeniedException("Only Owner or Admin can see a customer's portal password");
+        }
+        CustomerOrder order = getEntity(tenantId, orderId);
+        String password = answer(order, NyscFormDefinition.PORTAL_PASSWORD)
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "There is no password on this order"));
+        eventPublisher.publishEvent(new AuditEvent(tenantId, actorUserId, AuditAction.ORDER_PASSWORD_VIEWED, "ORDER", orderId,
+                "Viewed the customer's NYSC portal password on " + order.getRef()));
+        return password;
+    }
+
+    /** The password is needed only while the work is being done. */
+    private void forgetPasswordOnceClosed(CustomerOrder order) {
+        if (order.getStatus().isClosed()) {
+            fieldRepository.deleteAnswer(order.getId(), NyscFormDefinition.PORTAL_PASSWORD);
+        }
+    }
+
+    Optional<String> answer(CustomerOrder order, String key) {
+        return fieldRepository.findByOrderIdAndKey(order.getId(), key).map(OrderField::getValue);
     }
 
     // ---- Mapping ------------------------------------------------------------
@@ -280,7 +312,10 @@ public class OrderService {
         UUID tenantId = order.getTenantId();
 
         List<OrderDetailResponse.Field> fields = fieldRepository.findAllByOrderIdOrderBySortOrderAsc(order.getId()).stream()
-                .map(f -> new OrderDetailResponse.Field(f.getKey(), f.getLabel(), f.getSection(), f.getValue()))
+                .map(f -> {
+                    boolean secret = NyscFormDefinition.PORTAL_PASSWORD.equals(f.getKey());
+                    return new OrderDetailResponse.Field(f.getKey(), f.getLabel(), f.getSection(), secret ? "" : f.getValue(), secret);
+                })
                 .toList();
 
         List<OrderDetailResponse.File> files = fileRepository.findAllByOrderId(order.getId()).stream()
