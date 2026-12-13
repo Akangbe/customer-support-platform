@@ -103,6 +103,14 @@ app:
     public-url-template: ${PUBLIC_FORM_URL_TEMPLATE:http://localhost:3000/f/nerd/%s}
     # TODO(RitaRock): confirm the largest document a customer may upload.
     max-file-size: ${PUBLIC_FORM_MAX_FILE_SIZE:25MB}
+  push:
+    # Staff push notifications (docs/push-notifications.md). Off until both keys
+    # are set. The private key is a secret: it belongs in the server's .env only.
+    vapid:
+      public-key: ${PUSH_VAPID_PUBLIC_KEY:}
+      private-key: ${PUSH_VAPID_PRIVATE_KEY:}
+      # How Google, Apple and Mozilla can reach us: an https: or mailto: address.
+      subject: ${PUSH_VAPID_SUBJECT:https://relaytech.whiteshirt.fun}
   email:
     from-address: ${SES_FROM_EMAIL:invites@localhost.dev}
     from-name: ${SES_FROM_NAME:Support Platform}

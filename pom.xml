@@ -83,6 +83,14 @@
             <groupId>org.flywaydb</groupId>
             <artifactId>flyway-database-postgresql</artifactId>
         </dependency>
+        <!-- Staff push notifications. Chosen because it adds no other packages;
+             the better-known nl.martijndwars:web-push needs old releases with
+             published security advisories. -->
+        <dependency>
+            <groupId>com.zerodeplibs</groupId>
+            <artifactId>zerodep-web-push-java</artifactId>
+            <version>2.1.5</version>
+        </dependency>
         <!-- Per-country number validation for notification recipients: the
              E.164 regex accepts any 7-15 digits, so a Nigerian number with two
              digits too many passed it and failed at Meta every day instead. -->
