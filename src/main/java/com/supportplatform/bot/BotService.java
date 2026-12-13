@@ -24,12 +24,14 @@ import com.supportplatform.tenant.Tenant;
 import com.supportplatform.tenant.TenantRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -89,11 +91,12 @@ public class BotService {
     private final PublicFormService formService;
     private final TenantRepository tenantRepository;
     private final ObjectMapper objectMapper;
+    private final ApplicationEventPublisher eventPublisher;
 
     public BotService(BotSessionRepository sessionRepository, ConversationService conversationService,
                       MessageService messageService, PriceService priceService,
                       OrderService orderService, PublicFormService formService, TenantRepository tenantRepository,
-                      ObjectMapper objectMapper) {
+                      ObjectMapper objectMapper, ApplicationEventPublisher eventPublisher) {
         this.sessionRepository = sessionRepository;
         this.conversationService = conversationService;
         this.messageService = messageService;
@@ -102,6 +105,7 @@ public class BotService {
         this.formService = formService;
         this.tenantRepository = tenantRepository;
         this.objectMapper = objectMapper;
+        this.eventPublisher = eventPublisher;
     }
 
     /** From a real WhatsApp message, after it is committed: its own transaction, so a fault cannot touch the message. */
@@ -195,6 +199,26 @@ public class BotService {
         }
         session.filter(s -> !s.isHandedOff()).ifPresent(s -> s.moveTo(BotStep.AWAITING_PAYMENT, s.getData()));
         send(order, bankText(order, bank.get()));
+    }
+
+    /**
+     * Where the bot stands on a chat nobody is assigned to.
+     *
+     * @param answering   the bot is handling it, so no person is needed yet
+     * @param handedOffAt when it passed the chat to a person; null if it has not
+     */
+    public record Standing(boolean answering, Instant handedOffAt) {
+    }
+
+    @Transactional(readOnly = true)
+    public Standing standingOn(UUID tenantId, UUID conversationId) {
+        if (tenantRepository.findById(tenantId).filter(Tenant::isBotEnabled).isEmpty()) {
+            return new Standing(false, null);
+        }
+        return sessionRepository.findByTenantIdAndConversationId(tenantId, conversationId)
+                .map(s -> s.isHandedOff() ? new Standing(false, s.getUpdatedAt())
+                        : new Standing(s.getStep() != BotStep.START, null))
+                .orElse(new Standing(false, null));
     }
 
     /** The conversation was closed: the next message starts from the menu. */
@@ -624,6 +648,7 @@ public class BotService {
                 && conversation.getPriority().ordinal() < ConversationPriority.HIGH.ordinal()) {
             conversationService.updatePriority(tenantId, session.getConversationId(), ConversationPriority.HIGH);
         }
+        eventPublisher.publishEvent(new BotHandedOffEvent(tenantId, session.getConversationId()));
     }
 
     private Optional<CustomerOrder> linkedOrder(Turn t) {

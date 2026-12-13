@@ -109,8 +109,12 @@ public class ConversationService {
             throw new InvalidConversationStateException("Cannot assign to an inactive user");
         }
 
+        boolean alreadyTheirs = targetAgentId.equals(conversation.getAssignedAgentId());
         conversation.assign(targetAgentId);
         publishChanged(tenantId, conversation.getId());
+        if (!alreadyTheirs) {
+            eventPublisher.publishEvent(new ConversationAssignedEvent(tenantId, conversation.getId(), targetAgentId, actingUserId));
+        }
         eventPublisher.publishEvent(new AuditEvent(tenantId, actingUserId, AuditAction.CONVERSATION_ASSIGNED,
                 "CONVERSATION", conversation.getId(), "Assigned to " + target.getEmail()));
         return conversation;

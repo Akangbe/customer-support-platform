@@ -99,6 +99,7 @@ public class BotSession {
     public String getData() { return data; }
     public int getMisses() { return misses; }
     public boolean isHandedOff() { return handedOff; }
+    public Instant getUpdatedAt() { return updatedAt; }
     public UUID getOrderId() { return orderId; }
     public Instant getSimCursor() { return simCursor; }
 }
