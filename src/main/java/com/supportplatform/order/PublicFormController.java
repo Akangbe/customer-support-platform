@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
-/** The public NERD form. No session: the token in the path is the only credential. */
+/** The public order form, NYSC or NERD. No session: the token in the path is the only credential. */
 @RestController
 @RequestMapping("/api/v1/public/forms/{token}")
 public class PublicFormController {

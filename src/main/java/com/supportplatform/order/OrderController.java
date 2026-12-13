@@ -5,6 +5,8 @@ import com.supportplatform.order.dto.OrderActionRequests;
 import com.supportplatform.order.dto.OrderDetailResponse;
 import com.supportplatform.order.dto.OrderListResponse;
 import jakarta.validation.Valid;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -66,6 +68,18 @@ public class OrderController {
                                             @PathVariable UUID orderId,
                                             @Valid @RequestBody OrderActionRequests.ChangeStatus request) {
         return orderService.changeStatus(principal.getTenantId(), principal.getUserId(), orderId, request.status());
+    }
+
+    public record PortalPassword(String password) {
+    }
+
+    /** Owner and Admin only. POST, not GET: each call is audited, and the answer must not be cached. */
+    @PostMapping("/{orderId}/portal-password")
+    public ResponseEntity<PortalPassword> portalPassword(@AuthenticationPrincipal AuthenticatedPrincipal principal,
+                                                         @PathVariable UUID orderId) {
+        String password = orderService.revealPortalPassword(principal.getTenantId(), principal.getUserId(),
+                principal.getRole(), orderId);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new PortalPassword(password));
     }
 
     @PostMapping("/{orderId}/cancel")

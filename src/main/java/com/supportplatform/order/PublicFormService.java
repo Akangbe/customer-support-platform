@@ -25,8 +25,10 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -36,7 +38,7 @@ import static org.springframework.http.HttpStatus.GONE;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 
 /**
- * The no-login NERD form (docs/ritarock-bot.md). Every call is authorised
+ * The no-login order form, NYSC or NERD (docs/ritarock-bot.md). Every call is authorised
  * by the link's token alone: 256 random bits, kept only as a SHA-256 hash,
  * valid for seven days and for one submission. Everything the browser
  * checks is checked again here.
@@ -82,7 +84,9 @@ public class PublicFormService {
         RANDOM.nextBytes(bytes);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         tokenRepository.save(new FormToken(order.getTenantId(), order.getId(), hash(token), Instant.now().plus(LINK_LIFETIME)));
-        return urlTemplate.formatted(token);
+        // One setting serves both forms, so the NYSC one needs no new server setting.
+        String template = isNerd(order) ? urlTemplate : urlTemplate.replace("/f/nerd/", "/f/nysc/");
+        return template.formatted(token);
     }
 
     @Transactional(readOnly = true)
@@ -95,12 +99,15 @@ public class PublicFormService {
                 : formToken.isExpired(Instant.now()) ? PublicFormDtos.TokenStatus.EXPIRED
                 : PublicFormDtos.TokenStatus.OPEN;
         return new PublicFormDtos.FormInfo(status, tenantName, order.getRef(), order.getService().getLabel(),
-                order.getPriceKobo(), formToken.getExpiresAt(), maxFileBytes);
+                order.getPriceKobo(), formToken.getExpiresAt(), maxFileBytes, questions(order));
     }
 
     @Transactional
     public PublicFormDtos.UploadedFile upload(String token, OrderFileKind kind, MultipartFile file) {
         FormToken formToken = open(tokenRepository.findByTokenHash(hash(token)));
+        if (documentsFor(orderService.getEntity(formToken.getTenantId(), formToken.getOrderId())).isEmpty()) {
+            throw new ResponseStatusException(BAD_REQUEST, "This form does not take documents.");
+        }
         if (kind == null) {
             throw new ResponseStatusException(BAD_REQUEST, "Unknown document type.");
         }
@@ -140,15 +147,17 @@ public class PublicFormService {
         Map<String, String> fields = input.fields() == null ? Map.of() : input.fields();
         Map<OrderFileKind, String> files = input.files() == null ? Map.of() : input.files();
 
+        CustomerOrder order = orderService.getEntity(formToken.getTenantId(), formToken.getOrderId());
+        List<NerdFormDefinition.FieldDef> questions = fieldsFor(order);
         LocalDate today = LocalDate.now(LAGOS);
         List<ErrorResponse.FieldError> errors = new ArrayList<>();
-        for (NerdFormDefinition.FieldDef field : NerdFormDefinition.FIELDS) {
+        for (NerdFormDefinition.FieldDef field : questions) {
             NerdFormDefinition.validate(field, fields.get(field.key()), today)
                     .ifPresent(message -> errors.add(new ErrorResponse.FieldError(field.key(), message)));
         }
         Map<OrderFileKind, OrderFile> uploaded = new java.util.EnumMap<>(OrderFileKind.class);
         fileRepository.findAllByOrderId(formToken.getOrderId()).forEach(f -> uploaded.put(f.getKind(), f));
-        for (OrderFileKind kind : OrderFileKind.values()) {
+        for (OrderFileKind kind : documentsFor(order)) {
             OrderFile file = uploaded.get(kind);
             if (file == null || !Objects.equals(file.getAttachmentId().toString(), files.get(kind))) {
                 errors.add(new ErrorResponse.FieldError(kind.name(), "Upload this document"));
@@ -161,9 +170,8 @@ public class PublicFormService {
             throw new FormValidationException(errors);
         }
 
-        List<OrderService.Answer> answers = NerdFormDefinition.FIELDS.stream()
-                .map(f -> new OrderService.Answer(f.key(), f.label(), f.section(),
-                        Objects.toString(fields.get(f.key()), "").trim()))
+        List<OrderService.Answer> answers = questions.stream()
+                .map(f -> new OrderService.Answer(f.key(), f.label(), f.section(), clean(f, fields.get(f.key()))))
                 .toList();
         complete(formToken, answers);
     }
@@ -179,17 +187,55 @@ public class PublicFormService {
         if (formToken.isUsed()) {
             return;
         }
-        Map<String, String> sample = Map.ofEntries(
+        Map<String, String> sample = new HashMap<>(Map.ofEntries(
                 Map.entry("firstName", "Simi"), Map.entry("surname", "Customer"), Map.entry("sex", "Female"),
                 Map.entry("dateOfBirth", "2000-05-14"), Map.entry("nin", "12345678901"),
                 Map.entry("stateOfOrigin", "Oyo"), Map.entry("email", "simi@example.com"),
                 Map.entry("phone", "08000000000"), Map.entry("institution", "University of Ibadan"),
-                Map.entry("courseOfStudy", "Economics"), Map.entry("projectTopic", "Sample project topic"));
-        List<OrderService.Answer> answers = NerdFormDefinition.FIELDS.stream()
+                Map.entry("courseOfStudy", "Economics"), Map.entry("projectTopic", "Sample project topic"),
+                Map.entry("fullName", "Simi Customer"), Map.entry("callUpNumber", "NYSC/SAMPLE/2026/000001"),
+                Map.entry("stateCode", "OY/26A/0001"), Map.entry("course", "Economics"),
+                Map.entry("portalEmail", "simi@example.com"), Map.entry(NyscFormDefinition.PORTAL_PASSWORD, "sample-password")));
+        List<NerdFormDefinition.FieldDef> questions = fieldsFor(order);
+        questions.stream().filter(f -> f.key().equals(NyscFormDefinition.PREFERRED_STATE)).findFirst().ifPresent(f ->
+                sample.put(f.key(), orderService.answer(order, f.key()).orElse(f.options().getFirst())));
+        List<OrderService.Answer> answers = questions.stream()
                 .filter(f -> sample.containsKey(f.key()))
                 .map(f -> new OrderService.Answer(f.key(), f.label(), f.section(), sample.get(f.key())))
                 .toList();
         complete(formToken, answers);
+    }
+
+    private static boolean isNerd(CustomerOrder order) {
+        return order.getService() == ServiceCode.NERD_REGISTRATION;
+    }
+
+    private static List<NerdFormDefinition.FieldDef> fieldsFor(CustomerOrder order) {
+        return isNerd(order) ? NerdFormDefinition.FIELDS : NyscFormDefinition.fieldsFor(order);
+    }
+
+    private static List<OrderFileKind> documentsFor(CustomerOrder order) {
+        return isNerd(order) ? List.of(OrderFileKind.values()) : List.of();
+    }
+
+    /** The fields for the form page; null for NERD, which the page has itself. */
+    private List<PublicFormDtos.Field> questions(CustomerOrder order) {
+        if (isNerd(order)) {
+            return null;
+        }
+        // The state the customer already typed in the chat. A link never gives back what was submitted through it.
+        String preferred = order.getFormStatus() == FormStatus.SUBMITTED ? null
+                : orderService.answer(order, NyscFormDefinition.PREFERRED_STATE).orElse(null);
+        return fieldsFor(order).stream()
+                .map(f -> new PublicFormDtos.Field(f.key(), f.label(), f.section(), f.type().name().toLowerCase(Locale.ROOT),
+                        f.options(), f.key().equals(NyscFormDefinition.PREFERRED_STATE) ? preferred : null))
+                .toList();
+    }
+
+    /** Trimmed, except a password, where a space can be part of it. */
+    private static String clean(NerdFormDefinition.FieldDef field, String value) {
+        String text = Objects.toString(value, "");
+        return field.type() == NerdFormDefinition.Type.PASSWORD ? text : text.trim();
     }
 
     private void complete(FormToken formToken, List<OrderService.Answer> answers) {
@@ -199,7 +245,7 @@ public class PublicFormService {
         order.formSubmitted();
         formToken.markUsed(Instant.now());
         eventPublisher.publishEvent(new OrderChangedEvent(order.getTenantId(), order.getId()));
-        eventPublisher.publishEvent(new NerdFormSubmittedEvent(order.getTenantId(), order.getId()));
+        eventPublisher.publishEvent(new FormSubmittedEvent(order.getTenantId(), order.getId()));
     }
 
     private FormToken open(java.util.Optional<FormToken> found) {

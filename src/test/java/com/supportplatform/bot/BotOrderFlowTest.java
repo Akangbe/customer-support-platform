@@ -65,7 +65,7 @@ class BotOrderFlowTest extends AbstractBotIntegrationTest {
         mockMvc.perform(get("/api/v1/orders/" + orderId).session(agent))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.payments[0].status").value("PENDING_REVIEW"))
-                .andExpect(jsonPath("$.fields[?(@.key == 'email')].value").value("ada@example.com"));
+                .andExpect(jsonPath("$.fields[?(@.key == 'portalEmail')].value").value("simi@example.com"));
         mockMvc.perform(post("/api/v1/orders/" + orderId + "/payment/confirm").session(agent))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("PAID"))
@@ -227,7 +227,7 @@ class BotOrderFlowTest extends AbstractBotIntegrationTest {
         String orderId = acceptAndGiveDetails(owner).get("order").get("id").asText();
 
         List<String> stored = jdbc.queryForList("SELECT value_encrypted FROM order_field WHERE order_id = ?::uuid", String.class, orderId);
-        assertThat(stored).isNotEmpty().noneMatch(v -> v.contains("ada@example.com") || v.contains("Ada Okafor"));
+        assertThat(stored).isNotEmpty().noneMatch(v -> v.contains("simi@example.com") || v.contains("Simi Customer"));
     }
 
     private Conversation simulatorConversation(UUID tenantId) {
