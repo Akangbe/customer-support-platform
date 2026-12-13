@@ -349,6 +349,26 @@ class StaffPushTest extends AbstractWhatsAppIntegrationTest {
     }
 
     @Test
+    void removingSomeoneForGoodSilencesTheirDevicesAndTellsTheTeamInstead() throws Exception {
+        Team team = team("17");
+        receive(text(team.phoneId, "wamid.pushDD1", "Hello"));
+        awaitSent(2);
+        assign(team.owner, conversationId(team), team.agentId).andExpect(status().isOk());
+        awaitSent(3);
+        settle();
+        sent.clear();
+
+        mockMvc.perform(post("/api/v1/users/" + team.agentId + "/remove").session(team.owner)).andExpect(status().isNoContent());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM push_subscription WHERE user_id = ?", Long.class, team.agentId)).isZero();
+
+        // Their chat went back to unassigned, so the rest of the team hears about it.
+        receive(text(team.phoneId, "wamid.pushDD2", "Anyone there?"));
+        awaitSent(1);
+        settle();
+        assertThat(sent).extracting(Sent::userId).containsExactly(team.ownerId);
+    }
+
+    @Test
     void refusesStrangersClientsAndUnknownAddresses() throws Exception {
         Team team = team("14");
         mockMvc.perform(get("/api/v1/push/config")).andExpect(status().isUnauthorized());
