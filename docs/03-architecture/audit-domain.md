@@ -18,7 +18,7 @@ exactly the reversible-but-important kind Rule 6 asks for.
 - Publish sites, matching the three FRs precisely (not "everything,"
   which would be scope creep — Rule 5):
   - FR-AUD-001 (administrative actions): `UserService.invite`,
-    `changeRole`, `disable`, `enable`.
+    `resendInvite`, `changeRole`, `disable`, `enable`, `remove`.
   - FR-AUD-002 (assignment changes): `ConversationService.assign`,
     `unassign`.
   - FR-AUD-003 (configuration changes): `WhatsAppConnectionService.connect`
@@ -51,7 +51,7 @@ exactly the reversible-but-important kind Rule 6 asks for.
 | `id` | uuid, PK | |
 | `tenant_id` | uuid, FK → tenant.id, not null | |
 | `actor_user_id` | uuid, FK → app_user.id, not null | Every publish site in scope is an authenticated user action — no system/webhook-triggered audit events exist yet, so this is never null today |
-| `action` | enum: `USER_INVITED`, `USER_ROLE_CHANGED`, `USER_DISABLED`, `USER_ENABLED`, `CONVERSATION_ASSIGNED`, `CONVERSATION_UNASSIGNED`, `WHATSAPP_CONNECTED` | |
+| `action` | enum: `USER_INVITED`, `USER_ROLE_CHANGED`, `USER_DISABLED`, `USER_ENABLED`, `USER_REMOVED`, `CONVERSATION_ASSIGNED`, `CONVERSATION_UNASSIGNED`, `WHATSAPP_CONNECTED` | |
 | `target_type` | varchar | `"USER"`, `"CONVERSATION"`, `"WHATSAPP_CONNECTION"` |
 | `target_id` | uuid | |
 | `detail` | text | Short, human-readable — e.g. "Changed role from AGENT to MANAGER". Never a credential (WHATSAPP_CONNECTED's detail names the phone_number_id, never the access token) |

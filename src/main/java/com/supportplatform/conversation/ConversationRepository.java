@@ -15,6 +15,8 @@ public interface ConversationRepository extends JpaRepository<Conversation, UUID
 
     Page<Conversation> findAllByTenantIdAndStatus(UUID tenantId, ConversationStatus status, Pageable pageable);
 
+    List<Conversation> findAllByTenantIdAndAssignedAgentIdAndStatus(UUID tenantId, UUID assignedAgentId, ConversationStatus status);
+
     Optional<Conversation> findFirstByTenantIdAndCustomerIdAndStatusIn(UUID tenantId, UUID customerId, List<ConversationStatus> statuses);
 
     Optional<Conversation> findFirstByTenantIdAndCustomerIdAndStatusOrderByClosedAtDesc(UUID tenantId, UUID customerId, ConversationStatus status);

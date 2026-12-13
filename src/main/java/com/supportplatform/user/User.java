@@ -123,6 +123,31 @@ public class User {
         this.status = UserStatus.ACTIVE;
     }
 
+    /** Whether this person ever accepted their invite. Without a password there is nothing to sign in with. */
+    public boolean hasJoined() {
+        return passwordHash != null;
+    }
+
+    /** Replaces the invite link, so an earlier one stops working, and waits for it to be accepted. */
+    public void renewInvite(String inviteToken, Instant inviteTokenExpiresAt) {
+        this.status = UserStatus.PENDING;
+        this.inviteToken = inviteToken;
+        this.inviteTokenExpiresAt = inviteTokenExpiresAt;
+    }
+
+    /**
+     * Takes the person off the team for good and frees their email, which is
+     * unique across all tenants, so that it can be invited or registered
+     * again. The name stays, for the messages and orders they handled.
+     */
+    public void remove() {
+        this.status = UserStatus.REMOVED;
+        this.email = "removed-" + id + "@removed.invalid";
+        this.passwordHash = null;
+        this.inviteToken = null;
+        this.inviteTokenExpiresAt = null;
+    }
+
     public void recordLogin(Instant when) {
         this.lastLoginAt = when;
     }

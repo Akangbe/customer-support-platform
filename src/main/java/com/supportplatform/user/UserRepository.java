@@ -16,9 +16,9 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     Optional<User> findByIdAndTenantId(UUID id, UUID tenantId);
 
     /** The tenant's team, which never includes people from its client businesses. */
-    List<User> findAllByTenantIdAndRoleNot(UUID tenantId, UserRole role);
+    List<User> findAllByTenantIdAndRoleNotAndStatusNot(UUID tenantId, UserRole role, UserStatus status);
 
-    List<User> findAllByTenantIdAndClientAccountId(UUID tenantId, UUID clientAccountId);
+    List<User> findAllByTenantIdAndClientAccountIdAndStatusNot(UUID tenantId, UUID clientAccountId, UserStatus status);
 
     Optional<User> findByInviteToken(String inviteToken);
 
