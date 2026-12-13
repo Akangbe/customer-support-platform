@@ -5,9 +5,12 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -49,6 +52,15 @@ public interface CustomerOrderRepository extends JpaRepository<CustomerOrder, UU
                                @Param("anySearch") boolean anySearch, @Param("refPattern") String refPattern,
                                @Param("phoneDigits") String phoneDigits, @Param("phonePattern") String phonePattern,
                                Pageable pageable);
+
+    /** One statement, so it cannot overwrite a status change made to the same order at the same time. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            UPDATE CustomerOrder o SET o.assignedUserId = null, o.updatedAt = :now
+            WHERE o.tenantId = :tenantId AND o.assignedUserId = :userId AND o.status NOT IN :closed
+            """)
+    int unassignAllFrom(@Param("tenantId") UUID tenantId, @Param("userId") UUID userId,
+                        @Param("closed") Collection<OrderStatus> closed, @Param("now") Instant now);
 
     /** Counts per status for the same service and search filters, for the tabs. */
     @Query("""
