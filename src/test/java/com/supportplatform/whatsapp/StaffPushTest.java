@@ -174,6 +174,15 @@ class StaffPushTest extends AbstractWhatsAppIntegrationTest {
         receive(text(team.phoneId, "wamid.pushS4", "Hello?"));
         awaitSent(2);
         assertThat(sent).extracting(s -> s.message().title()).containsOnly("New message from Tunde");
+        settle();
+        sent.clear();
+
+        // The greeting brought the bot back. Its buttons are not for staff, but what the customer types still is.
+        receive(buttonReply(team.phoneId, "wamid.pushS5", "line_nysc", "NYSC services"));
+        settle();
+        assertThat(sent).isEmpty();
+        receive(text(team.phoneId, "wamid.pushS6", "I still need to speak to someone"));
+        awaitSent(2);
     }
 
     @Test

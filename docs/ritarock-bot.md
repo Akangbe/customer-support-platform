@@ -109,8 +109,42 @@ The bot stops and the chat goes to the Inbox with **high priority** when:
 The customer is told: "This is noted! A member of our team will reply to you
 here shortly. Thank you."
 
-The bot also stays silent while a staff member is assigned to the chat.
 Closing the conversation resets the bot, so the next message starts fresh.
+
+### When a person has the chat, and how the bot comes back
+
+A person has the chat when the bot handed it over, when someone claimed it,
+or when someone on the team wrote in it, claimed or not. The bot then stops
+answering, so that it never talks over staff. The customer gets it back:
+
+| The customer… | Nobody has claimed the chat | Someone claimed the chat |
+|---|---|---|
+| taps a bot button, or types `menu` | at once | 2 hours after staff last wrote |
+| sends only a greeting ("Hi", "Good morning sir") | at once if no person has written; otherwise 30 minutes after they last did | 2 hours after staff last wrote |
+| sends a payment screenshot while an order waits for it | taken as the payment, unless the bot handed over and a person wrote in the last 30 minutes | taken as the payment 2 hours after staff last wrote |
+| writes anything else | left for the team. After 2 hours with no message from anyone, the bot says the team has it and shows the services | left for the team |
+
+When staff write or claim again, the bot steps back again. A customer who
+asked for a person and then called the bot back is still waiting for one: staff
+keep getting notifications of what they type until someone replies.
+
+On a number shared with another use (`bot_trigger` is set), none of this
+applies: there the bot stays silent after a hand-off, or while the chat is
+claimed, until the conversation is closed. "Hi" may be meant for the other use.
+
+### Returning customers
+
+- A greeting from a customer with an open order says where that order stands:
+  a fresh form link, the bank details, or "still checking your payment".
+  Anyone else gets the menu.
+- A greeting in the middle of the questions shows the menu. It does not count
+  as a wrong answer.
+- A main menu button or a service works from any old message.
+- A first message that names a service ("I need direct posting") goes straight
+  to it.
+- An order can have several form links. The first form submitted closes them all.
+- A screenshot sent after going back to the menu still reaches the order, if
+  only one order is waiting for payment.
 
 At any point, `menu`, `start` or `restart` goes back to the first question.
 

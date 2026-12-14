@@ -24,6 +24,15 @@ final class TypedReply {
             "yes i am ready", "get the form", "send the form");
     private static final Set<String> NO = Set.of("no", "n", "nope", "nah", "no please", "no thanks", "no thank you",
             "no sir", "no ma", "no im not", "no i am not", "im not", "i am not");
+    /** "Hi", "Good morning sir", "Dear RitaRock": a word from here, with only fillers and the business's name around it. */
+    private static final Set<String> GREETING_WORDS = Set.of("hi", "hii", "hiii", "hy", "hello", "helo", "hallo", "hey", "hay",
+            "dear", "greetings", "good", "gud", "morning", "afternoon", "evening", "day");
+    private static final Set<String> GREETING_FILLERS = Set.of("sir", "ma", "maam", "madam", "there", "please", "pls",
+            "team", "everyone", "to", "you", "once", "more", "again");
+    private static final Set<String> THANKS = Set.of("ok", "okay", "k", "kk", "alright", "noted", "thanks", "thank you", "thank u",
+            "thanks a lot", "thank you so much", "thank you very much", "thanks so much", "ok thanks", "ok thank you",
+            "okay thanks", "okay thank you", "alright thanks", "alright thank you", "thanks sir", "thanks ma",
+            "thank you sir", "thank you ma", "ok sir", "ok ma", "bye", "god bless", "god bless you");
     private static final Set<String> LAGOS_OR_ABUJA = Set.of("lagos or abuja", "lagos abuja", "abuja or lagos");
     private static final Set<String> ANOTHER_STATE = Set.of("another state", "other state", "other states", "another", "other");
 
@@ -56,6 +65,27 @@ final class TypedReply {
         return ANOTHER_STATE.contains(normalise(text));
     }
 
+    /** Nothing but a greeting. A greeting with a question in it ("Hi, any update?") is not one. */
+    static boolean isGreeting(String text, String businessName) {
+        String[] words = normalise(text).split(" ");
+        String name = normalise(businessName).replace(" ", "");
+        boolean greets = false;
+        for (String word : words) {
+            boolean partOfName = word.length() >= 4 && name.contains(word);
+            if (GREETING_WORDS.contains(word)) {
+                greets = true;
+            } else if (!partOfName && !GREETING_FILLERS.contains(word)) {
+                return false;
+            }
+        }
+        return greets;
+    }
+
+    /** "Ok", "Thank you sir": needs no answer, and no question asked again. */
+    static boolean isThanks(String text) {
+        return THANKS.contains(normalise(text));
+    }
+
     /** The text names NYSC and not NERD; "NYSC or NERD?" is still asked about. */
     static boolean isNysc(String text) {
         return hasWord(text, "nysc") && !hasWord(text, "nerd");
@@ -63,6 +93,18 @@ final class TypedReply {
 
     static boolean isNerd(String text) {
         return hasWord(text, "nerd") && !hasWord(text, "nysc");
+    }
+
+    /**
+     * A service named inside an opening message, such as "I need direct
+     * posting to Lagos". Stricter than {@link #service}, which reads the answer
+     * to "Which service?": "please direct me to your office" is not an order.
+     */
+    static Optional<ServiceCode> serviceInSentence(String text) {
+        String letters = normalise(text).replace(" ", "");
+        boolean named = letters.contains("directposting") || letters.contains("redeploy") || letters.contains("relocat")
+                || letters.contains("medicalfitness") || hasWord(text, "ppa");
+        return named && !hasWord(text, "nerd") ? service(text) : Optional.empty();
     }
 
     private static boolean hasWord(String text, String word) {

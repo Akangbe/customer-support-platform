@@ -73,7 +73,10 @@ public class PushNotifier {
             return;
         }
         BotService.Standing bot = botService.standingOn(tenantId, conversationId);
-        if (conversation.getAssignedAgentId() == null && bot.answering()) {
+        // A customer who asked for a person and is still waiting is heard even if the bot answers
+        // them meanwhile. A tap on one of its buttons is for the bot alone.
+        boolean forStaff = bot.personAwaited() && message.getReplyId() == null;
+        if (conversation.getAssignedAgentId() == null && bot.answering() && !forStaff) {
             return;
         }
         // This very message made the bot hand over: people told about that need not hear twice.

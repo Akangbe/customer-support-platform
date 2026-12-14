@@ -19,6 +19,8 @@ public interface CustomerOrderRepository extends JpaRepository<CustomerOrder, UU
 
     Optional<CustomerOrder> findByIdAndTenantId(UUID id, UUID tenantId);
 
+    List<CustomerOrder> findAllByTenantIdAndConversationIdAndStatus(UUID tenantId, UUID conversationId, OrderStatus status);
+
     /** For the staff actions: two people confirming at once must not both win. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT o FROM CustomerOrder o WHERE o.id = :id AND o.tenantId = :tenantId")

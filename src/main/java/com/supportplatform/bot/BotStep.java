@@ -23,6 +23,6 @@ public enum BotStep {
     AWAITING_PAYMENT,
     PAYMENT_TO_CHECK,
     DONE,
-    /** A person has the chat; the bot says nothing until the conversation is closed. */
+    /** The bot passed the chat to a person. The customer can call it back (docs/ritarock-bot.md). */
     HANDED_OFF
 }

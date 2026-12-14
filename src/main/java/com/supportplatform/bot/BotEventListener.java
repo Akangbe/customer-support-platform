@@ -1,5 +1,6 @@
 package com.supportplatform.bot;
 
+import com.supportplatform.conversation.ConversationAssignedEvent;
 import com.supportplatform.conversation.ConversationClosedEvent;
 import com.supportplatform.message.InboundMessageRecorded;
 import com.supportplatform.order.FormSubmittedEvent;
@@ -38,6 +39,16 @@ public class BotEventListener {
             botService.handleInNewTransaction(BotInput.from(event));
         } catch (Exception e) {
             log.error("Bot failed on message {} in conversation {}", event.messageId(), event.conversationId(), e);
+        }
+    }
+
+    /** After the claim is saved, and on its own: a fault here must not undo it. */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onAssigned(ConversationAssignedEvent event) {
+        try {
+            botService.personTookChat(event.tenantId(), event.conversationId());
+        } catch (Exception e) {
+            log.error("Could not note that a person took conversation {}", event.conversationId(), e);
         }
     }
 

@@ -185,7 +185,6 @@ class BotOrderFlowTest extends AbstractBotIntegrationTest {
         assertThat(simulatorConversation(tenantId).getPriority()).isEqualTo(ConversationPriority.HIGH);
 
         assertThat(text(owner, "still there?").get("outbound")).isEmpty();
-        assertThat(text(owner, "menu").get("outbound")).isEmpty();
 
         conversationService.close(tenantId, simulatorConversation(tenantId).getId());
         JsonNode fresh = text(owner, "hi");

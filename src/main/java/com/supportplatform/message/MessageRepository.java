@@ -40,6 +40,15 @@ public interface MessageRepository extends JpaRepository<Message, UUID> {
             """)
     Optional<Instant> findNextRetryAt(@Param("now") Instant now);
 
+    /** When a person on the team last wrote in this conversation; the bot's own messages have no sender. */
+    @Query("""
+            SELECT max(m.createdAt) FROM Message m
+            WHERE m.tenantId = :tenantId AND m.conversationId = :conversationId
+              AND m.direction = com.supportplatform.message.MessageDirection.OUTBOUND
+              AND m.senderUserId IS NOT NULL
+            """)
+    Optional<Instant> findLastStaffMessageAt(@Param("tenantId") UUID tenantId, @Param("conversationId") UUID conversationId);
+
     @Query("""
             SELECT m FROM Message m
             WHERE m.tenantId = :tenantId AND m.conversationId = :conversationId
