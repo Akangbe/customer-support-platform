@@ -109,6 +109,13 @@ public class OrderService {
         }
     }
 
+    /** Orders of this chat that are ready to be paid: what a screenshot could be for. */
+    @Transactional(readOnly = true)
+    public List<CustomerOrder> readyToPay(UUID tenantId, UUID conversationId) {
+        return orderRepository.findAllByTenantIdAndConversationIdAndStatus(tenantId, conversationId, OrderStatus.AWAITING_PAYMENT)
+                .stream().filter(order -> !order.isFormPending()).toList();
+    }
+
     /** A screenshot the customer sent while the order waits for payment. */
     @Transactional
     public CustomerOrder recordPayment(UUID tenantId, UUID orderId, UUID attachmentId) {

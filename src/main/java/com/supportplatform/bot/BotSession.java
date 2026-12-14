@@ -45,6 +45,18 @@ public class BotSession {
     @Column(name = "sim_cursor")
     private Instant simCursor;
 
+    /** When a person last claimed the chat. Their messages are looked up, not kept here. */
+    @Column(name = "person_at")
+    private Instant personAt;
+
+    /** When the bot last passed the chat to a person. Kept after the customer calls the bot back. */
+    @Column(name = "handed_off_at")
+    private Instant handedOffAt;
+
+    /** When the customer last called the bot back after a person had the chat. */
+    @Column(name = "resumed_at")
+    private Instant resumedAt;
+
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
@@ -77,6 +89,17 @@ public class BotSession {
         this.step = BotStep.HANDED_OFF;
         this.handedOff = true;
         this.updatedAt = Instant.now();
+        this.handedOffAt = this.updatedAt;
+    }
+
+    /** The customer called the bot back. The caller moves it to a step. */
+    void resume() {
+        this.handedOff = false;
+        this.resumedAt = Instant.now();
+    }
+
+    void personTookChat() {
+        this.personAt = Instant.now();
     }
 
     void linkOrder(UUID orderId) {
@@ -99,6 +122,10 @@ public class BotSession {
     public String getData() { return data; }
     public int getMisses() { return misses; }
     public boolean isHandedOff() { return handedOff; }
+    public Instant getPersonAt() { return personAt; }
+    /** Null if never. A hand-off from before the time was kept has only the last update to go by. */
+    public Instant getHandedOffAt() { return handedOffAt == null && handedOff ? updatedAt : handedOffAt; }
+    public Instant getResumedAt() { return resumedAt; }
     public Instant getUpdatedAt() { return updatedAt; }
     public UUID getOrderId() { return orderId; }
     public Instant getSimCursor() { return simCursor; }

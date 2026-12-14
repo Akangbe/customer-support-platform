@@ -107,6 +107,11 @@ public class MessageService {
         return messageRepository.findOutboundSince(tenantId, conversationId, after);
     }
 
+    @Transactional(readOnly = true)
+    public Optional<Instant> lastStaffMessageAt(UUID tenantId, UUID conversationId) {
+        return messageRepository.findLastStaffMessageAt(tenantId, conversationId);
+    }
+
     /** An agent replying free-form. Persists PENDING and stops there — the outbound sender (whatsapp-domain.md §6) is what actually reaches WhatsApp. */
     @Transactional
     public Message sendOutbound(UUID tenantId, UUID conversationId, UUID senderUserId, String body) {

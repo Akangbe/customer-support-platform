@@ -84,6 +84,7 @@ public class PublicFormService {
         RANDOM.nextBytes(bytes);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         tokenRepository.save(new FormToken(order.getTenantId(), order.getId(), hash(token), Instant.now().plus(LINK_LIFETIME)));
+        order.formSentAgain();
         // One setting serves both forms, so the NYSC one needs no new server setting.
         String template = isNerd(order) ? urlTemplate : urlTemplate.replace("/f/nerd/", "/f/nysc/");
         return template.formatted(token);
@@ -95,7 +96,8 @@ public class PublicFormService {
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "This link is not valid."));
         CustomerOrder order = orderService.getEntity(formToken.getTenantId(), formToken.getOrderId());
         String tenantName = tenantRepository.findById(formToken.getTenantId()).map(Tenant::botName).orElse("");
-        PublicFormDtos.TokenStatus status = formToken.isUsed() ? PublicFormDtos.TokenStatus.USED
+        PublicFormDtos.TokenStatus status = formToken.isUsed() || order.getFormStatus() == FormStatus.SUBMITTED
+                ? PublicFormDtos.TokenStatus.USED
                 : formToken.isExpired(Instant.now()) ? PublicFormDtos.TokenStatus.EXPIRED
                 : PublicFormDtos.TokenStatus.OPEN;
         return new PublicFormDtos.FormInfo(status, tenantName, order.getRef(), order.getService().getLabel(),
@@ -259,6 +261,10 @@ public class PublicFormService {
         CustomerOrder order = orderService.getEntity(formToken.getTenantId(), formToken.getOrderId());
         if (order.getStatus() == OrderStatus.CANCELLED) {
             throw new ResponseStatusException(GONE, "This order was cancelled.");
+        }
+        if (order.getFormStatus() == FormStatus.SUBMITTED) {
+            // An order can have several links (the bot sends a fresh one when asked); it takes one form.
+            throw new ResponseStatusException(GONE, "This form has already been submitted.");
         }
         return formToken;
     }

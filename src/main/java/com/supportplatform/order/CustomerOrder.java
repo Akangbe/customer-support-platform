@@ -135,6 +135,18 @@ public class CustomerOrder {
         this.updatedAt = Instant.now();
     }
 
+    /** A fresh link went out for a form that is still to be filled. */
+    public void formSentAgain() {
+        if (formStatus == FormStatus.EXPIRED) {
+            this.formStatus = FormStatus.SENT;
+        }
+    }
+
+    /** The customer still has to fill the form before paying. */
+    public boolean isFormPending() {
+        return formStatus == FormStatus.SENT || formStatus == FormStatus.EXPIRED;
+    }
+
     public void formExpired() {
         if (formStatus == FormStatus.SENT) {
             this.formStatus = FormStatus.EXPIRED;

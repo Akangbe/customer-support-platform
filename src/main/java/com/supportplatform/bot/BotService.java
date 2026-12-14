@@ -31,6 +31,7 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -49,9 +50,9 @@ import java.util.function.Predicate;
  * typed ({@link TypedReply}).
  *
  * <p>The bot speaks only when the tenant has it turned on (or in the
- * simulator), and never while a person has the chat: once the conversation
- * is assigned, or after the bot has handed it over, it stays silent until
- * the conversation is closed.
+ * simulator), and steps back while a person has the chat: the conversation is
+ * assigned, the bot has handed it over, or someone on the team has written.
+ * The customer can call it back ({@link #comeBack}).
  *
  * <p>A copy of this state machine runs in the browser for the frontend's
  * test-data mode (src/mocks/bot.ts). Keep the two in step.
@@ -63,8 +64,18 @@ public class BotService {
 
     private static final Set<String> MENU_WORDS = Set.of("menu", "main menu", "start", "restart");
     private static final Set<String> AGENT_WORDS = Set.of("agent", "person", "human", "staff", "talk to a person");
+    private static final Set<BotStep> ORDER_STEPS = Set.of(BotStep.NYSC_FORM_SENT, BotStep.NERD_FORM_SENT,
+            BotStep.AWAITING_PAYMENT, BotStep.PAYMENT_TO_CHECK, BotStep.DONE);
     private static final TypeReference<LinkedHashMap<String, Object>> DATA_TYPE = new TypeReference<>() {
     };
+
+    /** How long after a person last wrote a plain "Hi" brings the menu back; longer in a chat they claimed. */
+    static final Duration PERSON_QUIET = Duration.ofMinutes(30);
+    static final Duration CLAIMED_QUIET = Duration.ofHours(2);
+    /** With nobody writing for this long, the bot acknowledges a customer who is waiting for a person. */
+    static final Duration HOLD_AFTER = Duration.ofHours(2);
+    /** "Hi" then "Good morning" gets one menu. It also stops two bots greeting each other for ever. */
+    private static final Duration SAME_GREETING = Duration.ofSeconds(10);
 
     // Reply ids. Stable: a customer may tap a button from an old message.
     static final String MENU = "menu";
@@ -113,8 +124,13 @@ public class BotService {
     public void handleInNewTransaction(BotInput input) {
         Tenant tenant = tenantRepository.findById(input.tenantId()).orElse(null);
         if (tenant != null && tenant.isBotEnabled() && startsOrContinues(tenant, input)) {
-            run(input);
+            run(input, isShared(tenant));
         }
+    }
+
+    /** The number has other uses, and the bot only a part in it. */
+    private static boolean isShared(Tenant tenant) {
+        return tenant.getBotTrigger() != null && !tenant.getBotTrigger().isBlank();
     }
 
     /**
@@ -124,14 +140,13 @@ public class BotService {
      * on without the word.
      */
     private boolean startsOrContinues(Tenant tenant, BotInput input) {
-        String trigger = tenant.getBotTrigger();
-        if (trigger == null || trigger.isBlank()) {
+        if (!isShared(tenant)) {
             return true;
         }
         boolean started = session(input.tenantId(), input.conversationId())
                 .map(s -> s.getStep() != BotStep.START)
                 .orElse(false);
-        return started || (input.kind() == InboundMessageRecorded.Kind.TEXT && mentions(input.text(), trigger));
+        return started || (input.kind() == InboundMessageRecorded.Kind.TEXT && mentions(input.text(), tenant.getBotTrigger()));
     }
 
     /** "Hi RitaRock", "rita rock" and "RITAROCK!" all mention "RitaRock": case, spaces and punctuation are ignored. */
@@ -147,7 +162,18 @@ public class BotService {
     /** From the simulator, which runs whether or not the tenant has the bot turned on. */
     @Transactional
     public void handle(BotInput input) {
-        run(input);
+        run(input, tenantRepository.findById(input.tenantId()).map(BotService::isShared).orElse(false));
+    }
+
+    /** Someone on the team claimed the chat, or was given it. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void personTookChat(UUID tenantId, UUID conversationId) {
+        Optional<BotSession> session = session(tenantId, conversationId);
+        if (session.isPresent()) {
+            session.get().personTookChat();
+        } else if (tenantRepository.findById(tenantId).filter(t -> t.isBotEnabled() && !isShared(t)).isPresent()) {
+            sessionFor(tenantId, conversationId).personTookChat();
+        }
     }
 
     @Transactional(readOnly = true)
@@ -205,20 +231,29 @@ public class BotService {
      * Where the bot stands on a chat nobody is assigned to.
      *
      * @param answering   the bot is handling it, so no person is needed yet
-     * @param handedOffAt when it passed the chat to a person; null if it has not
+     * @param handedOffAt   when it last passed the chat to a person; null if it has not
+     * @param personAwaited no person has been active since then, so the customer is still waiting
+     *                      for one, even if they called the bot back in the meantime
      */
-    public record Standing(boolean answering, Instant handedOffAt) {
+    public record Standing(boolean answering, Instant handedOffAt, boolean personAwaited) {
+
+        static final Standing ASIDE = new Standing(false, null, false);
     }
 
     @Transactional(readOnly = true)
     public Standing standingOn(UUID tenantId, UUID conversationId) {
-        if (tenantRepository.findById(tenantId).filter(Tenant::isBotEnabled).isEmpty()) {
-            return new Standing(false, null);
+        Optional<Tenant> tenant = tenantRepository.findById(tenantId).filter(Tenant::isBotEnabled);
+        if (tenant.isEmpty()) {
+            return Standing.ASIDE;
         }
         return sessionRepository.findByTenantIdAndConversationId(tenantId, conversationId)
-                .map(s -> s.isHandedOff() ? new Standing(false, s.getUpdatedAt())
-                        : new Standing(s.getStep() != BotStep.START, null))
-                .orElse(new Standing(false, null));
+                .map(s -> {
+                    Instant personAt = personLastActive(s);
+                    boolean answering = !s.isHandedOff() && s.getStep() != BotStep.START
+                            && (isShared(tenant.get()) || !personTookOver(s, personAt));
+                    return new Standing(answering, s.getHandedOffAt(), personAwaited(s, personAt));
+                })
+                .orElse(Standing.ASIDE);
     }
 
     /** The conversation was closed: the next message starts from the menu. */
@@ -234,20 +269,109 @@ public class BotService {
     // ---- The state machine ----------------------------------------------------
 
     /** One customer message in, any number of bot messages out. */
-    private void run(BotInput input) {
+    private void run(BotInput input, boolean shared) {
         Conversation conversation = conversationService.getWithinTenant(input.tenantId(), input.conversationId());
-        if (conversation.getStatus() == ConversationStatus.ASSIGNED) {
-            return; // a person has the chat
+        boolean claimed = conversation.getStatus() == ConversationStatus.ASSIGNED;
+        if (shared && claimed) {
+            return;
         }
         BotSession session = sessionFor(input.tenantId(), input.conversationId());
-        if (session.isHandedOff()) {
-            return;
+        Instant personAt = shared ? null : personLastActive(session);
+        // A claim from before the bot kept note of them has no time, but is still a claim.
+        boolean paused = session.isHandedOff() || personTookOver(session, personAt)
+                || (claimed && personAt == null && session.getResumedAt() == null);
+        if (shared && paused) {
+            return; // on a shared number "Hi" may be meant for the number's other use, so only closing the chat resets it
         }
         Turn turn = new Turn(input, session, dataOf(session));
         try {
-            step(turn);
+            if (paused) {
+                comeBack(turn, conversation, claimed, personAt);
+            } else {
+                step(turn);
+            }
         } finally {
             turn.save();
+        }
+    }
+
+    /** When a person on the team last claimed this chat or wrote in it; null if never. */
+    private Instant personLastActive(BotSession session) {
+        Instant wrote = messageService.lastStaffMessageAt(session.getTenantId(), session.getConversationId()).orElse(null);
+        Instant claimed = session.getPersonAt();
+        return wrote == null || (claimed != null && claimed.isAfter(wrote)) ? claimed : wrote;
+    }
+
+    /** A person has been active since the customer last called the bot back. */
+    private static boolean personTookOver(BotSession session, Instant personAt) {
+        return personAt != null && (session.getResumedAt() == null || personAt.isAfter(session.getResumedAt()));
+    }
+
+    private static boolean personAwaited(BotSession session, Instant personAt) {
+        Instant handedOffAt = session.getHandedOffAt();
+        return handedOffAt != null && (personAt == null || personAt.isBefore(handedOffAt));
+    }
+
+    private static boolean within(Duration time, Instant since) {
+        return since != null && since.isAfter(Instant.now().minus(time));
+    }
+
+    /**
+     * A message in a chat that a person has, or is expected in. The bot does not
+     * interrupt them, and does not leave the customer talking to nobody either:
+     * <ul>
+     * <li>tapping one of its buttons or typing "menu" brings it back at once,
+     *     and a plain greeting does when no person is active;</li>
+     * <li>a payment screenshot is taken when an order is waiting for it;</li>
+     * <li>anything else is for the person. If nobody has written for
+     *     {@link #HOLD_AFTER}, the customer is told the team has the message,
+     *     and the chat stays with the team.</li>
+     * </ul>
+     * In a claimed chat, whoever claimed it has {@link #CLAIMED_QUIET} from
+     * their last message before any of this.
+     */
+    private void comeBack(Turn t, Conversation conversation, boolean claimed, Instant personAt) {
+        boolean personActive = within(claimed ? CLAIMED_QUIET : PERSON_QUIET, personAt);
+        boolean handedOff = t.session.isHandedOff();
+
+        Optional<CustomerOrder> toPay = t.isImage() ? readyToPay(t) : Optional.empty();
+        if (toPay.isPresent() && !(personActive && (claimed || handedOff))) {
+            if (handedOff) {
+                t.session.resume();
+            }
+            t.session.linkOrder(toPay.get().getId());
+            screenshot(t, toPay.get());
+            return;
+        }
+        if (claimed && personActive) {
+            return;
+        }
+        if (t.wantsPerson()) {
+            if (handedOff) {
+                t.say("Our team already has your chat and will reply to you here.");
+            } else {
+                handOff(t, "This is noted!");
+            }
+            return;
+        }
+        if (t.input.replyId() != null || t.wantsMenu() || (t.greets() && !personActive)) {
+            // The team was asked for and has not answered yet: say that it still will.
+            boolean stillWaiting = personAwaited(t.session, personAt);
+            t.session.resume();
+            if (t.wantsMenu()) {
+                restart(t);
+            } else if (!jump(t)) {
+                if (handedOff || t.greets()) {
+                    welcomeBack(t, stillWaiting);
+                } else {
+                    step(t);
+                }
+            }
+            return;
+        }
+        if (!claimed && !t.typed(TypedReply::isThanks) && !within(HOLD_AFTER, conversation.getLastOutboundAt())) {
+            t.ask("Thank you. Our team has your message and will reply to you here.\n\nYou can also choose a service below.",
+                    new Button(LINE_NYSC, "NYSC services"), new Button(LINE_NERD, "NERD registration"));
         }
     }
 
@@ -288,6 +412,22 @@ public class BotService {
             return isTap(id) || typed(meaning);
         }
 
+        boolean isImage() {
+            return input.kind() == InboundMessageRecorded.Kind.IMAGE && input.attachmentId() != null;
+        }
+
+        boolean wantsMenu() {
+            return isTap(MENU) || (typed() && MENU_WORDS.contains(word));
+        }
+
+        boolean wantsPerson() {
+            return isTap(AGENT) || (typed() && AGENT_WORDS.contains(word));
+        }
+
+        boolean greets() {
+            return typed(text -> TypedReply.isGreeting(text, tenantName(this)));
+        }
+
         void go(BotStep step) {
             session.moveTo(step, write(data));
         }
@@ -318,16 +458,40 @@ public class BotService {
     }
 
     private void step(Turn t) {
-        if (t.isTap(MENU) || (t.typed() && MENU_WORDS.contains(t.word))) {
+        if (t.wantsMenu()) {
             restart(t);
             return;
         }
-        if (t.isTap(AGENT) || (t.typed() && AGENT_WORDS.contains(t.word))) {
+        if (t.wantsPerson()) {
             handOff(t, "This is noted!");
             return;
         }
+        if (jump(t)) {
+            return;
+        }
+        BotStep step = t.session.getStep();
+        if (step != BotStep.START && t.greets()) {
+            boolean justGreeted = step == BotStep.CHOOSE_LINE && within(SAME_GREETING, t.session.getUpdatedAt());
+            if (!justGreeted) {
+                welcomeBack(t, false);
+            }
+            return;
+        }
+        if (ORDER_STEPS.contains(step) && t.typed(TypedReply::isThanks)) {
+            t.say("Alright 👍 You can message us here anytime.");
+            return;
+        }
+        if (step != BotStep.AWAITING_PAYMENT && step != BotStep.PAYMENT_TO_CHECK && t.isImage()) {
+            // The customer went back to the menu after getting the bank details, then paid.
+            Optional<CustomerOrder> toPay = readyToPay(t);
+            if (toPay.isPresent()) {
+                t.session.linkOrder(toPay.get().getId());
+                screenshot(t, toPay.get());
+                return;
+            }
+        }
 
-        switch (t.session.getStep()) {
+        switch (step) {
             case START -> start(t);
             case CHOOSE_LINE -> chooseLine(t);
             case NYSC_SERVICE -> nyscService(t);
@@ -345,9 +509,72 @@ public class BotService {
         }
     }
 
-    /** A first message that already says NYSC or NERD goes straight there; anything else gets the menu. */
+    /** A tap on a main menu button or a service, from any message old or new, starts that. */
+    private boolean jump(Turn t) {
+        boolean line = t.isTap(LINE_NYSC) || t.isTap(LINE_NERD);
+        boolean service = t.id() != null && t.id().startsWith(SVC_PREFIX)
+                && parseService(t.id().substring(SVC_PREFIX.length())) != null;
+        if (!line && !service) {
+            return false;
+        }
+        t.data = new LinkedHashMap<>();
+        t.session.linkOrder(null);
+        t.go(line ? BotStep.CHOOSE_LINE : BotStep.NYSC_SERVICE);
+        if (line) {
+            chooseLine(t);
+        } else {
+            nyscService(t);
+        }
+        return true;
+    }
+
+    /** A customer who greets again: where their order stands, or the menu if they have none open. */
+    private void welcomeBack(Turn t, boolean teamStillToReply) {
+        CustomerOrder order = linkedOrder(t).orElse(null);
+        if (order == null || order.getStatus().isClosed()) {
+            if (order != null && order.getStatus() == OrderStatus.CANCELLED) {
+                t.say("Your order " + order.getRef() + " is no longer open.");
+            }
+            t.data = new LinkedHashMap<>();
+            t.session.linkOrder(null);
+            mainMenu(t, teamStillToReply ? "\nOur team has your earlier request and will still reply to you here.\n" : "");
+            return;
+        }
+        String hello = "Welcome back 👋\n\n";
+        switch (order.getStatus()) {
+            case AWAITING_PAYMENT -> {
+                if (order.isFormPending()) {
+                    t.go(order.getService() == ServiceCode.NERD_REGISTRATION ? BotStep.NERD_FORM_SENT : BotStep.NYSC_FORM_SENT);
+                    t.ask(hello + "Your order " + order.getRef() + " (" + order.getService().getLabel()
+                            + ") is waiting for your form. Here is a fresh link:\n" + formService.issueLink(order)
+                            + "\n\nThe link works for 7 days.", TALK_TO_PERSON, MAIN_MENU);
+                    return;
+                }
+                t.go(BotStep.AWAITING_PAYMENT);
+                Optional<TenantPaymentDetails> bank = priceService.paymentDetails(t.input.tenantId());
+                if (bank.isEmpty()) {
+                    handOff(t, "Our team will send you the payment details shortly.");
+                } else {
+                    t.ask(hello + bankText(order, bank.get()), TALK_TO_PERSON, MAIN_MENU);
+                }
+            }
+            case PAYMENT_TO_CHECK -> {
+                t.go(BotStep.PAYMENT_TO_CHECK);
+                t.ask(hello + "We're still checking your payment for " + order.getRef()
+                        + ". We'll message you as soon as it's confirmed.", TALK_TO_PERSON, MAIN_MENU);
+            }
+            default -> {
+                t.go(BotStep.DONE);
+                t.ask(hello + "Your payment for " + order.getRef() + " is confirmed and our team is working on it.",
+                        TALK_TO_PERSON, MAIN_MENU);
+            }
+        }
+    }
+
+    /** A first message that already names a service, NYSC or NERD goes straight there; anything else gets the menu. */
     private void start(Turn t) {
-        if (t.typed(TypedReply::isNysc) || t.typed(TypedReply::isNerd)) {
+        if (t.typed(TypedReply::isNysc) || t.typed(TypedReply::isNerd)
+                || t.typed(text -> TypedReply.serviceInSentence(text).isPresent())) {
             t.say("Welcome to " + tenantName(t) + " 👋");
             chooseLine(t);
         } else {
@@ -362,13 +589,20 @@ public class BotService {
     }
 
     private void mainMenu(Turn t) {
+        mainMenu(t, "");
+    }
+
+    private void mainMenu(Turn t, String note) {
         t.go(BotStep.CHOOSE_LINE);
-        t.ask("Welcome to " + tenantName(t) + " 👋\nWhat can we help you with today?",
+        t.ask("Welcome to " + tenantName(t) + " 👋\n" + note + (note.isEmpty() ? "" : "\n") + "What can we help you with today?",
                 new Button(LINE_NYSC, "NYSC services"), new Button(LINE_NERD, "NERD registration"), TALK_TO_PERSON);
     }
 
     private void chooseLine(Turn t) {
-        if (t.chose(LINE_NYSC, TypedReply::isNysc)) {
+        if (t.typed(text -> TypedReply.serviceInSentence(text).isPresent())) {
+            t.go(BotStep.NYSC_SERVICE);
+            nyscService(t);
+        } else if (t.chose(LINE_NYSC, TypedReply::isNysc)) {
             t.go(BotStep.NYSC_SERVICE);
             nyscList(t);
         } else if (t.chose(LINE_NERD, TypedReply::isNerd)) {
@@ -593,11 +827,8 @@ public class BotService {
             return;
         }
         CustomerOrder o = order.get();
-        if (t.input.kind() == InboundMessageRecorded.Kind.IMAGE && t.input.attachmentId() != null
-                && (o.getStatus() == OrderStatus.AWAITING_PAYMENT || o.getStatus() == OrderStatus.PAYMENT_TO_CHECK)) {
-            orderService.recordPayment(t.input.tenantId(), o.getId(), t.input.attachmentId());
-            t.go(BotStep.PAYMENT_TO_CHECK);
-            t.say("Thank you! We've received your payment screenshot for " + o.getRef() + ". We'll confirm it shortly.");
+        if (t.isImage() && (o.getStatus() == OrderStatus.AWAITING_PAYMENT || o.getStatus() == OrderStatus.PAYMENT_TO_CHECK)) {
+            screenshot(t, o);
             return;
         }
         if (t.session.getStep() == BotStep.PAYMENT_TO_CHECK || o.getStatus() == OrderStatus.PAYMENT_TO_CHECK) {
@@ -616,6 +847,19 @@ public class BotService {
         t.say(t.input.kind() == InboundMessageRecorded.Kind.OTHER_MEDIA
                 ? "Please send the payment screenshot as a photo.\n\n" + bankText(o, bank.get())
                 : bankText(o, bank.get()));
+    }
+
+    private void screenshot(Turn t, CustomerOrder order) {
+        orderService.recordPayment(t.input.tenantId(), order.getId(), t.input.attachmentId());
+        t.go(BotStep.PAYMENT_TO_CHECK);
+        t.say("Thank you! We've received your payment screenshot for " + order.getRef() + ". We'll confirm it shortly.");
+    }
+
+    /** The order a screenshot is for: the one this chat is about, or the only one ready to pay. With several, a person decides. */
+    private Optional<CustomerOrder> readyToPay(Turn t) {
+        List<CustomerOrder> orders = orderService.readyToPay(t.input.tenantId(), t.input.conversationId());
+        return orders.stream().filter(o -> o.getId().equals(t.session.getOrderId())).findFirst()
+                .or(() -> orders.size() == 1 ? Optional.of(orders.getFirst()) : Optional.empty());
     }
 
     private void done(Turn t) {

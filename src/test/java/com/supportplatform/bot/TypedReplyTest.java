@@ -63,4 +63,31 @@ class TypedReplyTest {
     void anUnclearServiceIsAskedAgain(String text) {
         assertThat(TypedReply.service(text)).isEmpty();
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"hi", "Hi!", "HELLO", "Good morning sir", "good evening ma", "Dear Ritarock", "hi rita rock", "Hello there", "hey"})
+    void greetings(String text) {
+        assertThat(TypedReply.isGreeting(text, "RitaRock EduConsult")).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "ritarock", "Hi, any update?", "hi I want NYSC", "good price", "Lagos", "yes", "still there?", "thank you"})
+    void whatIsNotJustAGreeting(String text) {
+        assertThat(TypedReply.isGreeting(text, "RitaRock EduConsult")).isFalse();
+    }
+
+    @Test
+    void theBusinessNameAloneIsNeverAGreeting() {
+        assertThat(TypedReply.isGreeting("Lagos", "Lagos NYSC Desk")).isFalse();
+        assertThat(TypedReply.isGreeting("NYSC", "Lagos NYSC Desk")).isFalse();
+    }
+
+    @Test
+    void aServiceIsFoundInASentenceButNotInEverydayWords() {
+        assertThat(TypedReply.serviceInSentence("Good day, I need direct posting to Lagos")).contains(ServiceCode.DIRECT_POSTING);
+        assertThat(TypedReply.serviceInSentence("how much is out-camp redeployment?")).contains(ServiceCode.OUTCAMP_REDEPLOYMENT);
+        assertThat(TypedReply.serviceInSentence("please direct me to your office")).isEmpty();
+        assertThat(TypedReply.serviceInSentence("I am a medical doctor")).isEmpty();
+        assertThat(TypedReply.serviceInSentence("redeployment")).isEmpty();
+    }
 }
