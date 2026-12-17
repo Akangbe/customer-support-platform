@@ -1,5 +1,6 @@
 package com.supportplatform.notification.dto;
 
+import com.supportplatform.notification.NotificationSendMode;
 import com.supportplatform.notification.NotificationLog;
 import com.supportplatform.notification.NotificationStatus;
 
@@ -21,6 +22,7 @@ public record NotificationStatusResponse(
         NotificationStatus status,
         String recipient,
         String templateName,
+        NotificationSendMode sendMode,
         String languageCode,
         String failureReason,
         Instant createdAt,
@@ -29,7 +31,7 @@ public record NotificationStatusResponse(
 
     public static NotificationStatusResponse from(NotificationLog log) {
         return new NotificationStatusResponse(log.getId(), log.getMetaMessageId(), log.getStatus(),
-                log.getRecipient(), log.getTemplateName(), log.getLanguageCode(), log.getFailureReason(),
+                log.getRecipient(), log.getTemplateName(), log.getSendMode(), log.getLanguageCode(), log.getFailureReason(),
                 log.getCreatedAt(), log.getUpdatedAt());
     }
 }

@@ -27,6 +27,9 @@ import java.util.Map;
  * The value rules on named params are Meta's own limits on a text
  * parameter, checked here so a bad value is a 400 rather than a relayed
  * {@code #100}.
+ *
+ * <p>{@code text} is the optional free-form alternative: see
+ * {@code NotificationSendService} for when it is used instead of the template.
  */
 public record SendNotificationRequest(
         @NotBlank @Pattern(regexp = "^\\+[1-9]\\d{6,14}$", message = "must be in E.164 format, e.g. +14155552671")
@@ -52,7 +55,13 @@ public record SendNotificationRequest(
         // so a longer value can never be sent; checked here to make that a 400.
         List<@NotNull @Size(max = 60)
             @Pattern(regexp = "^[^\\r\\n\\t]*$", message = "must not contain newlines or tabs")
-                String> headerParams
+                String> headerParams,
+
+        // Optional free-form message. Sent instead of the template only when
+        // the recipient messaged this number in the last 24 hours (WhatsApp's
+        // customer service window); otherwise the template goes, as before,
+        // so templateName stays required. 4096 is Meta's limit on a text body.
+        @Size(max = 4096) String text
 ) {
     public SendNotificationRequest {
         bodyParams = bodyParams == null ? List.of() : List.copyOf(bodyParams);
@@ -62,6 +71,7 @@ public record SendNotificationRequest(
         // report it as a field error, and it would lose the caller's order.
         namedBodyParams = namedBodyParams == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(namedBodyParams));
         languageCode = languageCode == null || languageCode.isBlank() ? "en" : languageCode;
+        text = text == null || text.isBlank() ? null : text.strip();
     }
 
     // A bean property of its own rather than a getter for namedBodyParams:

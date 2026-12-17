@@ -1,5 +1,6 @@
 package com.supportplatform.notification.dto;
 
+import com.supportplatform.notification.NotificationSendMode;
 import com.supportplatform.notification.NotificationLog;
 import com.supportplatform.notification.NotificationStatus;
 
@@ -15,10 +16,11 @@ public record SendNotificationResponse(
         UUID notificationId,
         NotificationStatus status,
         String metaMessageId,
+        NotificationSendMode sendMode,
         Instant createdAt
 ) {
 
     public static SendNotificationResponse from(NotificationLog log) {
-        return new SendNotificationResponse(log.getId(), log.getStatus(), log.getMetaMessageId(), log.getCreatedAt());
+        return new SendNotificationResponse(log.getId(), log.getStatus(), log.getMetaMessageId(), log.getSendMode(), log.getCreatedAt());
     }
 }
