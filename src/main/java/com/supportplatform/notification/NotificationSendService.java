@@ -22,7 +22,11 @@ import static org.springframework.http.HttpStatus.CONFLICT;
 
 /**
  * Relays an approved template message to a tenant's own WhatsApp number on
- * behalf of that tenant's backend.
+ * behalf of that tenant's backend — or, when the caller also supplied
+ * {@code text} and the recipient messaged that number within the last 24
+ * hours, that text as a free-form message instead (V29). The template is
+ * still validated up front and still sent if the text is not used or is
+ * rejected, so the caller always names one.
  *
  * <p>Every tenant-scoped read here uses {@code principal.tenantId()},
  * which came off the API key row (Rule 3) — the request body has no say in
@@ -56,13 +60,15 @@ public class NotificationSendService {
     private final DailyUsageMonitor dailyUsageMonitor;
     private final DailySpendSummarizer dailySpendSummarizer;
     private final RecipientNumberCheck recipientNumberCheck;
+    private final CustomerServiceWindow serviceWindow;
 
     public NotificationSendService(WhatsAppConnectionRepository connectionRepository,
                                      NotificationLogRepository notificationLogRepository,
                                      WhatsAppGateway gateway, WhatsAppTemplateService templateService,
                                      RecipientCeiling recipientCeiling, DailyUsageMonitor dailyUsageMonitor,
                                      DailySpendSummarizer dailySpendSummarizer,
-                                     RecipientNumberCheck recipientNumberCheck) {
+                                     RecipientNumberCheck recipientNumberCheck,
+                                     CustomerServiceWindow serviceWindow) {
         this.connectionRepository = connectionRepository;
         this.notificationLogRepository = notificationLogRepository;
         this.gateway = gateway;
@@ -71,6 +77,7 @@ public class NotificationSendService {
         this.dailyUsageMonitor = dailyUsageMonitor;
         this.dailySpendSummarizer = dailySpendSummarizer;
         this.recipientNumberCheck = recipientNumberCheck;
+        this.serviceWindow = serviceWindow;
     }
 
     public SendOutcome send(ApiKeyPrincipal principal, SendNotificationRequest request, String idempotencyKey) {
@@ -127,6 +134,23 @@ public class NotificationSendService {
             return replay(winner, principal, key, "concurrent retry");
         }
 
+        // FREE-FORM FIRST, when the caller offered text and the customer's
+        // 24-hour window is open. Any failure falls through to the template
+        // below, so supplying text can never make a notification less likely
+        // to arrive than it was without it.
+        if (request.text() != null && serviceWindow.isOpen(principal.tenantId(), request.recipient(), Instant.now())) {
+            log.info("SEND CALLING META phone_number_id={} mode=TEXT recipient={} notification={}",
+                    connection.getPhoneNumberId(), mask(request.recipient()), reserved.getId());
+            SendResult textResult = gateway.sendText(connection, request.recipient(), request.text());
+            if (textResult.success()) {
+                reserved.markSentAsText(textResult.waMessageId());
+                return settleSent(reserved, principal, request, textResult);
+            }
+            log.warn("SEND TEXT REJECTED notification={} tenant={} key={} detail={}; falling back to template '{}'",
+                    reserved.getId(), principal.tenantId(), principal.keyId(), textResult.errorDetail(),
+                    request.templateName());
+        }
+
         // CALL. Deliberately immediately before the Graph API call rather than
         // after: if the process is killed mid-call (a Render instance being
         // spun down, say) this is the last line written, and its absence or
@@ -153,17 +177,7 @@ public class NotificationSendService {
 
         if (result.success()) {
             reserved.markSent(result.waMessageId());
-            NotificationLog sent = notificationLogRepository.save(reserved);
-            // SETTLED.
-            log.info("SEND LOGGED notification={} status=SENT wamid={} tenant={} key={} template='{}'",
-                    sent.getId(), result.waMessageId(), principal.tenantId(), principal.keyId(),
-                    request.templateName());
-            // After the row exists, so the count it takes includes this send.
-            // Never throws — monitoring that can fail a send turns an
-            // observability problem into an outage.
-            dailyUsageMonitor.recordSend(principal.tenantId(), principal.apiKeyId());
-            dailySpendSummarizer.recordSend(principal.tenantId(), principal.apiKeyId());
-            return SendOutcome.sent(sent);
+            return settleSent(reserved, principal, request, result);
         }
 
         reserved.markSendFailed(result.errorDetail());
@@ -172,6 +186,21 @@ public class NotificationSendService {
         log.warn("SEND LOGGED notification={} status=FAILED tenant={} key={} template='{}' detail={}",
                 failed.getId(), principal.tenantId(), principal.keyId(), request.templateName(), result.errorDetail());
         throw new NotificationDeliveryException(failed.getId());
+    }
+
+    private SendOutcome settleSent(NotificationLog reserved, ApiKeyPrincipal principal,
+                                    SendNotificationRequest request, SendResult result) {
+        NotificationLog sent = notificationLogRepository.save(reserved);
+        // SETTLED.
+        log.info("SEND LOGGED notification={} status=SENT mode={} wamid={} tenant={} key={} template='{}'",
+                sent.getId(), sent.getSendMode(), result.waMessageId(), principal.tenantId(), principal.keyId(),
+                request.templateName());
+        // After the row exists, so the count it takes includes this send.
+        // Never throws — monitoring that can fail a send turns an
+        // observability problem into an outage.
+        dailyUsageMonitor.recordSend(principal.tenantId(), principal.apiKeyId());
+        dailySpendSummarizer.recordSend(principal.tenantId(), principal.apiKeyId());
+        return SendOutcome.sent(sent);
     }
 
     /**

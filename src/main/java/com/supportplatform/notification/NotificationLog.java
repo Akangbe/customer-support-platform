@@ -75,6 +75,10 @@ public class NotificationLog {
      * caller that does not supply the header — the index is partial so those
      * coexist freely.
      */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "send_mode", nullable = false, length = 20)
+    private NotificationSendMode sendMode = NotificationSendMode.TEMPLATE;
+
     @Column(name = "idempotency_key", length = 200)
     private String idempotencyKey;
 
@@ -128,6 +132,12 @@ public class NotificationLog {
     public void markSent(String metaMessageId) {
         this.status = NotificationStatus.SENT;
         this.metaMessageId = metaMessageId;
+    }
+
+    /** PENDING to SENT as the caller's free-form text, inside the customer's open service window. */
+    public void markSentAsText(String metaMessageId) {
+        markSent(metaMessageId);
+        this.sendMode = NotificationSendMode.TEXT;
     }
 
     /** PENDING to FAILED, when the Graph call itself did not succeed. */
@@ -202,6 +212,10 @@ public class NotificationLog {
 
     public String getMetaMessageId() {
         return metaMessageId;
+    }
+
+    public NotificationSendMode getSendMode() {
+        return sendMode;
     }
 
     public String getIdempotencyKey() {

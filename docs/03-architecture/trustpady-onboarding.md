@@ -231,6 +231,40 @@ component it sits under; for these it is never the header.
 
 None of the three uses `headerParams`.
 
+### Free-form text inside the 24-hour window (V29)
+
+A send may also carry `text` (up to 4096 characters, line breaks allowed).
+When the recipient has messaged our number within the last 24 hours, that
+text goes out as a plain WhatsApp message instead of the template; otherwise
+the template is sent exactly as above. The template fields stay required and
+are still checked against the allowlist, because they are the fallback.
+
+```json
+{ "recipient": "+2348012345678",
+  "templateName": "multipurpose_trustpady_utility", "languageCode": "en",
+  "namedBodyParams": {"variable": "a payment of ₦25,000"},
+  "buttonUrlParam": "dashboard",
+  "text": "Your payment of ₦25,000 has arrived. View it: https://trustpady.com/dashboard" }
+```
+
+- The window is read from `conversation.last_inbound_at`, the latest across
+  the customer's conversations on our tenant (`CustomerServiceWindow`). It
+  is treated as closed 10 minutes early so a send at the edge is not
+  refused by Meta (131047).
+- If Meta rejects the text, the template is sent in the same request. A
+  timeout that Meta actually delivered could therefore produce both.
+- The send response and `GET /api/v1/notifications/{id}` carry
+  `sendMode`: `TEXT` or `TEMPLATE`, stored in `notification_log.send_mode`.
+- The text is not stored and does not appear in the inbox conversation.
+- Cost: since 2026-10-01 Meta charges both utility templates and free-form
+  service messages inside the window. Free-form gets 1,000 free a month per
+  phone number, shared with agent and bot replies on that number, then the
+  utility rate. The gain is wording that needs no template approval, not
+  price.
+- It only helps when customers write first: a `wa.me` link or QR code on
+  Trustpady's site, a quick-reply button on a template (a tap counts as a
+  message), or asking for a "Hi" at signup.
+
 The full caller-facing contract — parameters, every error code, status
 polling — is the partner-facing guide; do not paste this runbook to them,
 it names internals they should not need.
