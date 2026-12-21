@@ -17,7 +17,7 @@ to (table `bot_session`), works out the reply, and saves the next step.
 
 ```
 "Hi" ─► NYSC services ─► pick a service ─► where? ─► medical? ─► quote ─► form link ─► customer fills the form ─► bank details
-    └─► NERD registration ─► quote ─► form link ─► customer fills the form ─► bank details
+    └─► NERD registration ─► quote ─► form as a message ─► details and documents in the chat ─► "done" ─► bank details
                                                                      │
                      customer sends a screenshot ─► PAYMENT_TO_CHECK ─► staff confirm ─► PAID
                                                                        └► staff reject ─► customer asked to resend
@@ -38,7 +38,8 @@ to (table `bot_session`), works out the reply, and saves the next step.
 4. **Quote:** for example "Direct posting (Other states): ₦120,000. Shall we
    go ahead?"
 5. The order is created (number like `RR-10003`) and the bot sends a link to
-   a secure form (`/f/nysc/<token>`, same rules as the NERD link below). It
+   a secure form (`/f/nysc/<token>`). The link needs no login, works once
+   and expires after 7 days; the database stores only a hash of it. It
    asks for:
    - full name, course, state of origin, preferred state;
    - the **call-up number** for direct posting, the **state code** for
@@ -74,16 +75,26 @@ professional?", because that answer sets the price.
 
 ### NERD
 
-1. The bot quotes the registration price and offers a form link.
-2. The link (`/f/nerd/<token>`) opens a mobile form with 38 fields and 5
-   documents. It needs no login, works once, and expires after 7 days.
-   - The database stores only a hash of the link, never the link itself.
-   - Documents are checked by their content, not their name: photos must
-     really be images, PDFs must really be PDFs.
-3. When the form is submitted, the bot thanks the customer in the chat and
+1. The bot quotes the registration price and creates the order.
+2. It sends RitaRock's form as a chat message (`bot/NerdChatForm.java`). The
+   customer copies it, fills it in, sends it back, and sends their 5
+   documents in the same chat, in any order.
+   - Photos sent now are documents. The bot does not take them as a payment
+     screenshot, even if another order is waiting for one.
+   - The bot does not answer each file.
+3. The customer taps "I've sent everything" or types "done", and the bot
    sends the bank details.
-4. A link that has expired, been used or belongs to a cancelled order shows
-   a page that says so. The customer types "menu" and asks again.
+   - If no filled form or no file has come, the bot says what is missing,
+     once. If the customer says "done" again, it carries on.
+4. Staff read the details and documents in the chat (**Open chat** on the
+   order page). The bot does not check the answers or count the documents.
+
+NIN numbers and documents therefore stay in the chat history, on WhatsApp
+and in the Inbox, where everyone on the team can see them.
+
+**The web form** (`/f/nerd/<token>`) is no longer sent. Links already sent
+work until they are used or expire, 7 days after they were sent. The page
+code also serves the NYSC form.
 
 ### Payment
 
@@ -135,7 +146,7 @@ claimed, until the conversation is closed. "Hi" may be meant for the other use.
 ### Returning customers
 
 - A greeting from a customer with an open order says where that order stands:
-  a fresh form link, the bank details, or "still checking your payment".
+  a fresh form link (for NERD, the form message again), the bank details, or "still checking your payment".
   Anyone else gets the menu.
 - A greeting in the middle of the questions shows the menu. It does not count
   as a wrong answer.
@@ -180,7 +191,9 @@ in a chat window, without WhatsApp:
 - **Send a fake payment screenshot** stands in for a customer's screenshot.
   Then confirm or reject it on the order page; the bot's reply appears in
   the chat within a few seconds.
-- **Skip the form** fills the NYSC or NERD form with sample answers.
+- **Skip the form** fills the NYSC form with sample answers.
+- **Send a filled sample form** sends a filled NERD form as a message. The
+  photo icon then stands in for a document, until you type "done".
 - **Reset chat** starts over.
 
 ## Turning it on (once, by hand)
@@ -254,7 +267,8 @@ Clearing both settings (`NULL`) returns the bot to answering every chat.
 - **Backend:** these tests run against Postgres in Docker (Testcontainers):
   - `bot/BotQuoteTest`: every price path.
   - `bot/BotOrderFlowTest`: payment, hand-off and roles.
-  - `order/NerdFormTest`: links, validation and file checks.
+  - `bot/NerdChatFormTest`: the NERD form and documents in the chat.
+  - `order/NerdFormTest`: the old NERD web form, for links already sent.
   - `order/NyscFormTest`: the questions per service, and who can see the
     portal password.
   - `bot/TypedReplyTest` and `bot/BotTypedReplyTest`: typed answers.
@@ -268,7 +282,7 @@ Clearing both settings (`NULL`) returns the bot to answering every chat.
 
   Run `./mvnw test`.
 - **Frontend:** `e2e/ritarock-bot.spec.ts` (Playwright). It walks the
-  simulator to a confirmed NYSC order, fills the NERD form end to end, and
+  simulator to a confirmed NYSC order, takes a NERD order through the chat form, and
   checks a workspace without the bot does not see its screens. It
   needs the backend running with WhatsApp in mock mode, and the frontend in
   `http` mode, then `npm run test:e2e`. `E2E_BASE_URL` overrides
@@ -285,5 +299,4 @@ that already has data.
 | Does ₦170,000 for medical professionals apply in every state? | `scripts/seed-ritarock-bot.sql` | One medical price for any state |
 | Is "Bank78" the real bank name? | `scripts/seed-ritarock-bot.sql` | Shown as "Bank78" |
 | Which details PPA posting needs | `NyscFormDefinition.fieldsFor` | Same form as redeployment |
-| Which NERD fields are optional | `NerdFormDefinition.OPTIONAL_KEYS` | All 38 required |
 | Largest document a customer may upload | `application.yml` `app.forms.max-file-size` | 25MB |

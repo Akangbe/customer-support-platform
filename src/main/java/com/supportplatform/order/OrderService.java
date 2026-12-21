@@ -109,6 +109,14 @@ public class OrderService {
         }
     }
 
+    /** The customer says they have sent the details and documents in the chat, so the order can be paid. */
+    @Transactional
+    public void detailsReceivedInChat(UUID tenantId, UUID orderId) {
+        CustomerOrder order = lock(tenantId, orderId);
+        order.formSubmitted();
+        changed(order);
+    }
+
     /** Orders of this chat that are ready to be paid: what a screenshot could be for. */
     @Transactional(readOnly = true)
     public List<CustomerOrder> readyToPay(UUID tenantId, UUID conversationId) {
