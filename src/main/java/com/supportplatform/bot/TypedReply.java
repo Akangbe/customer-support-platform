@@ -33,6 +33,11 @@ final class TypedReply {
             "thanks a lot", "thank you so much", "thank you very much", "thanks so much", "ok thanks", "ok thank you",
             "okay thanks", "okay thank you", "alright thanks", "alright thank you", "thanks sir", "thanks ma",
             "thank you sir", "thank you ma", "ok sir", "ok ma", "bye", "god bless", "god bless you");
+    /** "I've sent everything": the end of the NERD details and documents. */
+    private static final Set<String> ALL_SENT = Set.of("done", "am done", "im done", "i am done", "i have done it", "finished",
+            "im finished", "i have finished", "sent", "all sent", "i have sent", "ive sent", "i have sent it", "ive sent it",
+            "i have sent them", "ive sent them", "i have sent all", "ive sent all", "sent everything", "i have sent everything",
+            "ive sent everything", "that is all", "thats all", "complete", "completed", "done sir", "done ma");
     private static final Set<String> LAGOS_OR_ABUJA = Set.of("lagos or abuja", "lagos abuja", "abuja or lagos");
     private static final Set<String> ANOTHER_STATE = Set.of("another state", "other state", "other states", "another", "other");
 
@@ -84,6 +89,10 @@ final class TypedReply {
     /** "Ok", "Thank you sir": needs no answer, and no question asked again. */
     static boolean isThanks(String text) {
         return THANKS.contains(normalise(text));
+    }
+
+    static boolean isAllSent(String text) {
+        return ALL_SENT.contains(normalise(text));
     }
 
     /** The text names NYSC and not NERD; "NYSC or NERD?" is still asked about. */

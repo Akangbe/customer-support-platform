@@ -1,6 +1,6 @@
 package com.supportplatform.order;
 
-/** Where the public web form stands, for services that use one (NERD). */
+/** Where the customer's details stand: the web form for NYSC, the form filled in the chat for NERD. */
 public enum FormStatus {
     NOT_SENT,
     SENT,

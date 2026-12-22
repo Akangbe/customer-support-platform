@@ -19,6 +19,7 @@ public enum BotStep {
     DETAILS_EMAIL,
     DETAILS_TEXT,
     NERD_QUOTE,
+    /** The NERD form is out as a chat message; the bot waits for the details and documents in the chat. */
     NERD_FORM_SENT,
     AWAITING_PAYMENT,
     PAYMENT_TO_CHECK,

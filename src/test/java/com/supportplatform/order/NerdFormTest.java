@@ -14,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -22,7 +23,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** The NERD path: an order and a single-use, seven-day form link, and the server-side checks on the form. */
+/**
+ * The NERD web form: a single-use, seven-day link, and the server-side checks. The bot now takes these
+ * details in the chat (NerdChatFormTest) and sends no new links; links already sent must keep working.
+ */
 class NerdFormTest extends AbstractBotIntegrationTest {
 
     private static final byte[] PDF = "%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF".getBytes(StandardCharsets.US_ASCII);
@@ -31,6 +35,10 @@ class NerdFormTest extends AbstractBotIntegrationTest {
 
     @Autowired
     private JdbcTemplate jdbc;
+    @Autowired
+    private PublicFormService formService;
+    @Autowired
+    private OrderService orderService;
 
     private record Nerd(MockHttpSession owner, String orderId, String token) {
     }
@@ -171,9 +179,9 @@ class NerdFormTest extends AbstractBotIntegrationTest {
         assertThat(said(quote)).contains("₦12,000");
         JsonNode sent = tap(owner, "nerd_yes");
         assertThat(step(sent)).isEqualTo("NERD_FORM_SENT");
-        String link = said(sent).lines().filter(l -> l.contains("/f/nerd/")).findFirst().orElseThrow().trim();
-        assertThat(said(sent)).contains("7 days");
-        return new Nerd(owner, sent.get("order").get("id").asText(), link.substring(link.lastIndexOf('/') + 1));
+        String orderId = sent.get("order").get("id").asText();
+        String link = formService.issueLink(orderService.getEntity(extractTenantId(owner), UUID.fromString(orderId)));
+        return new Nerd(owner, orderId, link.substring(link.lastIndexOf('/') + 1));
     }
 
     private ResultActions upload(String token, OrderFileKind kind, byte[] content, String name) throws Exception {

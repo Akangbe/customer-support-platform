@@ -58,4 +58,14 @@ public interface MessageRepository extends JpaRepository<Message, UUID> {
             """)
     List<Message> findOutboundSince(@Param("tenantId") UUID tenantId, @Param("conversationId") UUID conversationId,
                                     @Param("after") Instant after);
+
+    @Query("""
+            SELECT m FROM Message m
+            WHERE m.tenantId = :tenantId AND m.conversationId = :conversationId
+              AND m.direction = com.supportplatform.message.MessageDirection.INBOUND
+              AND m.createdAt > :after
+            ORDER BY m.createdAt ASC
+            """)
+    List<Message> findInboundSince(@Param("tenantId") UUID tenantId, @Param("conversationId") UUID conversationId,
+                                   @Param("after") Instant after);
 }

@@ -7,6 +7,7 @@ import com.supportplatform.conversation.ConversationStatus;
 import com.supportplatform.message.InboundMessageRecorded;
 import com.supportplatform.message.InteractiveContent;
 import com.supportplatform.message.InteractiveContent.Button;
+import com.supportplatform.message.Message;
 import com.supportplatform.message.MessageService;
 import com.supportplatform.order.CustomerOrder;
 import com.supportplatform.order.FormStatus;
@@ -64,6 +65,8 @@ public class BotService {
 
     private static final Set<String> MENU_WORDS = Set.of("menu", "main menu", "start", "restart");
     private static final Set<String> AGENT_WORDS = Set.of("agent", "person", "human", "staff", "talk to a person");
+    private static final String NERD_HOW_TO = "Please copy the next message, fill it in and send it back here. Then send your "
+            + "5 documents here too. When you have sent everything, type \"done\".";
     private static final Set<BotStep> ORDER_STEPS = Set.of(BotStep.NYSC_FORM_SENT, BotStep.NERD_FORM_SENT,
             BotStep.AWAITING_PAYMENT, BotStep.PAYMENT_TO_CHECK, BotStep.DONE);
     private static final TypeReference<LinkedHashMap<String, Object>> DATA_TYPE = new TypeReference<>() {
@@ -90,9 +93,11 @@ public class BotService {
     static final String MED_NO = "med_no";
     static final String QUOTE_YES = "quote_yes";
     static final String NERD_YES = "nerd_yes";
+    static final String NERD_SENT = "nerd_sent";
 
     private static final Button TALK_TO_PERSON = new Button(AGENT, "Talk to a person");
     private static final Button MAIN_MENU = new Button(MENU, "Main menu");
+    private static final Button ALL_SENT = new Button(NERD_SENT, "I've sent everything");
 
     private final BotSessionRepository sessionRepository;
     private final ConversationService conversationService;
@@ -360,6 +365,9 @@ public class BotService {
             t.session.resume();
             if (t.wantsMenu()) {
                 restart(t);
+            } else if (t.isTap(NERD_SENT) && linkedOrder(t).filter(BotService::awaitsNerdDetails).isPresent()) {
+                t.go(BotStep.NERD_FORM_SENT);
+                nerdDetails(t);
             } else if (!jump(t)) {
                 if (handedOff || t.greets()) {
                     welcomeBack(t, stillWaiting);
@@ -502,7 +510,8 @@ public class BotService {
             case QUOTE -> quoteAnswer(t);
             case DETAILS_NAME, DETAILS_PHONE, DETAILS_EMAIL, DETAILS_TEXT -> sendNyscForm(t);
             case NERD_QUOTE -> nerdQuote(t);
-            case NYSC_FORM_SENT, NERD_FORM_SENT -> t.say("Please fill the form first using the link we sent. If it has expired, type \"menu\" to start again.");
+            case NERD_FORM_SENT -> nerdDetails(t);
+            case NYSC_FORM_SENT -> t.say("Please fill the form first using the link we sent. If it has expired, type \"menu\" to start again.");
             case AWAITING_PAYMENT, PAYMENT_TO_CHECK -> payment(t);
             case DONE -> done(t);
             case HANDED_OFF -> { /* unreachable: checked before */ }
@@ -543,8 +552,19 @@ public class BotService {
         String hello = "Welcome back 👋\n\n";
         switch (order.getStatus()) {
             case AWAITING_PAYMENT -> {
+                if (awaitsNerdDetails(order)) {
+                    t.go(BotStep.NERD_FORM_SENT);
+                    if (nerdReceived(t, order).form()) {
+                        askForNerdDocuments(t, hello + "We have your details for " + order.getRef() + ".");
+                    } else {
+                        t.ask(hello + "Your order " + order.getRef() + " (" + order.getService().getLabel()
+                                + ") is waiting for your details and documents. " + NERD_HOW_TO, TALK_TO_PERSON, MAIN_MENU);
+                        t.say(NerdChatForm.TEXT);
+                    }
+                    return;
+                }
                 if (order.isFormPending()) {
-                    t.go(order.getService() == ServiceCode.NERD_REGISTRATION ? BotStep.NERD_FORM_SENT : BotStep.NYSC_FORM_SENT);
+                    t.go(BotStep.NYSC_FORM_SENT);
                     t.ask(hello + "Your order " + order.getRef() + " (" + order.getService().getLabel()
                             + ") is waiting for your form. Here is a fresh link:\n" + formService.issueLink(order)
                             + "\n\nThe link works for 7 days.", TALK_TO_PERSON, MAIN_MENU);
@@ -615,7 +635,7 @@ public class BotService {
             t.data.put("priceKobo", price.get().getPriceKobo());
             t.go(BotStep.NERD_QUOTE);
             nerdQuestion(t, "NERD registration costs " + Naira.format(price.get().getPriceKobo())
-                    + ".\n\nWe'll send you a secure form for your details and documents. Ready?");
+                    + ".\n\nWe'll send you a form to fill here in the chat. You'll also need to send your documents here. Ready?");
         } else {
             retry(t, () -> t.ask("What can we help you with today?",
                     new Button(LINE_NYSC, "NYSC services"), new Button(LINE_NERD, "NERD registration"), TALK_TO_PERSON));
@@ -813,10 +833,67 @@ public class BotService {
                 ServiceCode.NERD_REGISTRATION, null, false, priceKobo(t), FormStatus.SENT, List.of());
         t.session.linkOrder(order.getId());
         t.data.put("orderRef", order.getRef());
-        String link = formService.issueLink(order);
         t.go(BotStep.NERD_FORM_SENT);
-        t.say("Your order number is " + order.getRef() + ".\n\nPlease fill this form (it takes about 10 minutes, and you'll "
-                + "need your documents ready):\n" + link + "\n\nThe link works for 7 days.");
+        t.say("Your order number is " + order.getRef() + ".\n\n" + NERD_HOW_TO);
+        t.say(NerdChatForm.TEXT); // on its own, so that copying the message copies only the form
+    }
+
+    /** The NERD form and documents come in as ordinary chat messages, in any order, until the customer says that is all. */
+    private void nerdDetails(Turn t) {
+        CustomerOrder order = linkedOrder(t).orElse(null);
+        if (order == null || order.getStatus() == OrderStatus.CANCELLED) {
+            t.say("This order is no longer open.");
+            restart(t);
+            return;
+        }
+        if (!order.isFormPending()) {
+            t.go(BotStep.AWAITING_PAYMENT);
+            payment(t);
+            return;
+        }
+        if (t.chose(NERD_SENT, TypedReply::isAllSent)) {
+            String missing = nerdReceived(t, order).missing();
+            // The bot may have missed it, so a customer who says it again is believed; staff check everything anyway.
+            if (missing != null && t.session.miss() < 2) {
+                t.ask("We haven't seen " + missing + " yet. Please send what is left here, then tap the button below.",
+                        ALL_SENT, TALK_TO_PERSON, MAIN_MENU);
+                return;
+            }
+            orderService.detailsReceivedInChat(t.input.tenantId(), order.getId());
+            t.go(BotStep.AWAITING_PAYMENT);
+            t.say("Thank you. Our team will check your details and documents.");
+            payment(t);
+        } else if (t.typed(NerdChatForm::isFilled)) {
+            askForNerdDocuments(t, "Thank you, we have your details.");
+        } else if (t.typed() || t.input.replyId() != null) {
+            t.ask("We're waiting for your filled form and your 5 documents. When you have sent everything, tap the button below.",
+                    ALL_SENT, TALK_TO_PERSON, MAIN_MENU);
+        }
+        // A file gets no answer: five documents would get five.
+    }
+
+    private void askForNerdDocuments(Turn t, String opening) {
+        t.ask(opening + "\n\nPlease send your 5 documents here too, if you haven't yet. When you have sent everything, "
+                + "tap the button below.", ALL_SENT, TALK_TO_PERSON, MAIN_MENU);
+    }
+
+    /** What the customer has sent for a NERD order since it was made, whoever had the chat at the time. */
+    private record NerdReceived(boolean form, boolean files) {
+
+        /** What to ask for, or null when both came. */
+        String missing() {
+            return form ? (files ? null : "your documents") : (files ? "your filled form" : "your filled form and documents");
+        }
+    }
+
+    private NerdReceived nerdReceived(Turn t, CustomerOrder order) {
+        List<Message> sent = messageService.listInboundSince(t.input.tenantId(), t.input.conversationId(), order.getCreatedAt());
+        return new NerdReceived(sent.stream().anyMatch(m -> NerdChatForm.isFilled(m.getBody())), messageService.anyHasFile(sent));
+    }
+
+    private static boolean awaitsNerdDetails(CustomerOrder order) {
+        return order.getService() == ServiceCode.NERD_REGISTRATION && order.getStatus() == OrderStatus.AWAITING_PAYMENT
+                && order.isFormPending();
     }
 
     private void payment(Turn t) {
@@ -857,6 +934,9 @@ public class BotService {
 
     /** The order a screenshot is for: the one this chat is about, or the only one ready to pay. With several, a person decides. */
     private Optional<CustomerOrder> readyToPay(Turn t) {
+        if (linkedOrder(t).filter(BotService::awaitsNerdDetails).isPresent()) {
+            return Optional.empty(); // a photo now is a passport or NIN picture, even if another order waits for payment
+        }
         List<CustomerOrder> orders = orderService.readyToPay(t.input.tenantId(), t.input.conversationId());
         return orders.stream().filter(o -> o.getId().equals(t.session.getOrderId())).findFirst()
                 .or(() -> orders.size() == 1 ? Optional.of(orders.getFirst()) : Optional.empty());

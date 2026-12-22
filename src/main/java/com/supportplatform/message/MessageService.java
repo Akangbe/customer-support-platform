@@ -107,6 +107,17 @@ public class MessageService {
         return messageRepository.findOutboundSince(tenantId, conversationId, after);
     }
 
+    /** What the customer sent in one conversation after {@code after}, oldest first. */
+    @Transactional(readOnly = true)
+    public List<Message> listInboundSince(UUID tenantId, UUID conversationId, Instant after) {
+        return messageRepository.findInboundSince(tenantId, conversationId, after);
+    }
+
+    @Transactional(readOnly = true)
+    public boolean anyHasFile(List<Message> messages) {
+        return !attachmentService.findAttachmentIdsByMessageIds(messages.stream().map(Message::getId).toList()).isEmpty();
+    }
+
     @Transactional(readOnly = true)
     public Optional<Instant> lastStaffMessageAt(UUID tenantId, UUID conversationId) {
         return messageRepository.findLastStaffMessageAt(tenantId, conversationId);

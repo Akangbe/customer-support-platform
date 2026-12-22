@@ -44,7 +44,7 @@ class BotTypedReplyTest extends AbstractBotIntegrationTest {
 
         JsonNode form = text(owner, "ok");
         assertThat(step(form)).isEqualTo("NERD_FORM_SENT");
-        assertThat(said(form)).contains("/f/nerd/");
+        assertThat(said(form)).contains("NIN NUMBER :").doesNotContain("/f/nerd/");
     }
 
     @Test
