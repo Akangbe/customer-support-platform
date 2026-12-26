@@ -38,13 +38,30 @@ public class AttachmentService {
     @Transactional
     public Attachment upload(UUID tenantId, byte[] content, String contentType, String fileName) {
         UUID id = UUID.randomUUID();
-        String safeFileName = fileName == null || fileName.isBlank() ? "file" : fileName;
-        String objectKey = "tenants/" + tenantId + "/attachments/" + id + "/" + safeFileName;
+        String objectKey = objectKeyFor(tenantId, id, fileName);
 
         storageGateway.upload(objectKey, content, contentType);
 
         Attachment attachment = new Attachment(id, tenantId, objectKey, contentType, fileName, content.length);
         return attachmentRepository.save(attachment);
+    }
+
+    /**
+     * A second, unlinked attachment with the same file, for forwarding: an
+     * attachment belongs to one message (storage-domain.md §2).
+     */
+    @Transactional
+    public Attachment copy(Attachment source) {
+        UUID id = UUID.randomUUID();
+        String objectKey = objectKeyFor(source.getTenantId(), id, source.getFileName());
+        storageGateway.copy(source.getObjectKey(), objectKey);
+        return attachmentRepository.save(new Attachment(id, source.getTenantId(), objectKey, source.getContentType(),
+                source.getFileName(), source.getSizeBytes()));
+    }
+
+    private static String objectKeyFor(UUID tenantId, UUID attachmentId, String fileName) {
+        String safeFileName = fileName == null || fileName.isBlank() ? "file" : fileName;
+        return "tenants/" + tenantId + "/attachments/" + attachmentId + "/" + safeFileName;
     }
 
     @Transactional(readOnly = true)
@@ -59,8 +76,8 @@ public class AttachmentService {
     }
 
     @Transactional(readOnly = true)
-    public Optional<UUID> findAttachmentIdForMessage(UUID messageId) {
-        return attachmentRepository.findByMessageId(messageId).map(Attachment::getId);
+    public URI presignedDownloadUrlFor(Attachment attachment) {
+        return storageGateway.generatePresignedDownloadUrl(attachment.getObjectKey(), attachment.getDisplayName(), presignedUrlTtl);
     }
 
     @Transactional(readOnly = true)
@@ -70,10 +87,10 @@ public class AttachmentService {
 
     /** Batched to avoid one query per message when rendering a page of {@code MessageResponse}s. */
     @Transactional(readOnly = true)
-    public Map<UUID, UUID> findAttachmentIdsByMessageIds(Collection<UUID> messageIds) {
-        Map<UUID, UUID> byMessageId = new HashMap<>();
+    public Map<UUID, Attachment> findByMessageIds(Collection<UUID> messageIds) {
+        Map<UUID, Attachment> byMessageId = new HashMap<>();
         for (Attachment attachment : attachmentRepository.findByMessageIdIn(messageIds)) {
-            byMessageId.put(attachment.getMessageId(), attachment.getId());
+            byMessageId.put(attachment.getMessageId(), attachment);
         }
         return byMessageId;
     }

@@ -115,7 +115,7 @@ public class MessageService {
 
     @Transactional(readOnly = true)
     public boolean anyHasFile(List<Message> messages) {
-        return !attachmentService.findAttachmentIdsByMessageIds(messages.stream().map(Message::getId).toList()).isEmpty();
+        return !attachmentService.findByMessageIds(messages.stream().map(Message::getId).toList()).isEmpty();
     }
 
     @Transactional(readOnly = true)
@@ -163,14 +163,10 @@ public class MessageService {
 
         Conversation conversation = conversationService.getWithinTenant(tenantId, conversationId);
 
-        if (conversation.getStatus() == ConversationStatus.CLOSED) {
-            throw new InvalidConversationStateException("Cannot send a message on a closed conversation; reopen it first");
-        }
+        requireNotClosed(conversation);
 
-        boolean windowOpen = isWindowOpen(conversation);
-        if (!windowOpen && templateName == null) {
-            throw new OutsideServiceWindowException(
-                    "Outside the 24-hour customer-service window; a template message is required");
+        if (templateName == null) {
+            requireOpenWindow(conversation);
         }
 
         Attachment attachment = attachmentId == null ? null : attachmentService.getWithinTenant(tenantId, attachmentId);
@@ -191,6 +187,34 @@ public class MessageService {
         publishEvent(tenantId, conversationId, message.getId());
         eventPublisher.publishEvent(new OutboundMessageQueued(tenantId, message.getId()));
         return message;
+    }
+
+    /**
+     * Sends a file from one chat to another. Only the file goes: the caption
+     * it came with was written to us, not to the person receiving it. The
+     * chat is checked first, so a refused forward copies nothing.
+     */
+    @Transactional
+    public Message forwardAttachment(UUID tenantId, UUID conversationId, UUID senderUserId, UUID attachmentId) {
+        Conversation conversation = conversationService.getWithinTenant(tenantId, conversationId);
+        Attachment source = attachmentService.getWithinTenant(tenantId, attachmentId);
+        requireNotClosed(conversation);
+        requireOpenWindow(conversation);
+        Attachment copy = attachmentService.copy(source);
+        return sendOutbound(tenantId, conversationId, senderUserId, null, null, null, List.of(), copy.getId());
+    }
+
+    private static void requireNotClosed(Conversation conversation) {
+        if (conversation.getStatus() == ConversationStatus.CLOSED) {
+            throw new InvalidConversationStateException("Cannot send a message on a closed conversation; reopen it first");
+        }
+    }
+
+    private void requireOpenWindow(Conversation conversation) {
+        if (!isWindowOpen(conversation)) {
+            throw new OutsideServiceWindowException(
+                    "Outside the 24-hour customer-service window; a template message is required");
+        }
     }
 
     /**

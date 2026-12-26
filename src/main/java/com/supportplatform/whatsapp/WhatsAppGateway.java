@@ -55,8 +55,9 @@ public interface WhatsAppGateway {
      */
     SendResult sendList(WhatsAppConnection connection, String toPhone, String body, InteractiveContent.ListMessage list);
 
-    /** Link-based, not upload-first (ADR-020) — {@code link} is a short-lived presigned storage URL Meta fetches itself. */
-    SendResult sendMedia(WhatsAppConnection connection, String toPhone, String mediaType, URI link, String caption);
+    /** Link-based, not upload-first (ADR-020) — {@code link} is a short-lived presigned storage URL Meta fetches itself. {@code fileName} is what the customer sees on a document; the other types show none. */
+    SendResult sendMedia(WhatsAppConnection connection, String toPhone, String mediaType, URI link, String caption,
+                         String fileName);
 
     /** Two Meta calls under the hood (resolve a temporary download URL, then fetch it) — storage-domain.md §6. */
     DownloadedMedia downloadMedia(WhatsAppConnection connection, String mediaId);

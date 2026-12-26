@@ -12,7 +12,13 @@ public interface StorageGateway {
 
     void upload(String objectKey, byte[] content, String contentType);
 
+    /** Copies inside the bucket, without the bytes passing through this app. */
+    void copy(String fromObjectKey, String toObjectKey);
+
     byte[] download(String objectKey);
 
     URI generatePresignedGetUrl(String objectKey, Duration ttl);
+
+    /** Like {@link #generatePresignedGetUrl}, but the browser saves the file under {@code fileName} instead of showing it. */
+    URI generatePresignedDownloadUrl(String objectKey, String fileName, Duration ttl);
 }

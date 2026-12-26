@@ -1,8 +1,10 @@
 package com.supportplatform.message;
 
 import com.supportplatform.auth.AuthenticatedPrincipal;
+import com.supportplatform.message.dto.ForwardAttachmentRequest;
 import com.supportplatform.message.dto.MessageResponse;
 import com.supportplatform.message.dto.SendMessageRequest;
+import com.supportplatform.storage.Attachment;
 import com.supportplatform.storage.AttachmentService;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
@@ -42,7 +44,18 @@ public class MessageController {
         Message message = messageService.sendOutbound(principal.getTenantId(), conversationId,
                 principal.getUserId(), request.body(), request.templateName(), request.templateLanguageCode(),
                 request.templateParams(), request.attachmentId());
-        return MessageResponse.from(message, request.attachmentId());
+        return MessageResponse.from(message, attachmentService.findByMessageId(message.getId()).orElse(null));
+    }
+
+    /** Sends a file already in the inbox to this conversation's customer. */
+    @PostMapping("/forward")
+    @ResponseStatus(HttpStatus.CREATED)
+    public MessageResponse forward(@AuthenticationPrincipal AuthenticatedPrincipal principal,
+                                    @PathVariable UUID conversationId,
+                                    @Valid @RequestBody ForwardAttachmentRequest request) {
+        Message message = messageService.forwardAttachment(principal.getTenantId(), conversationId,
+                principal.getUserId(), request.attachmentId());
+        return MessageResponse.from(message, attachmentService.findByMessageId(message.getId()).orElse(null));
     }
 
     @GetMapping
@@ -51,7 +64,7 @@ public class MessageController {
                                        @PageableDefault(size = 20) Pageable pageable) {
         Page<Message> messages = messageService.listForConversation(principal.getTenantId(), conversationId, pageable);
         List<UUID> messageIds = messages.getContent().stream().map(Message::getId).toList();
-        Map<UUID, UUID> attachmentIdsByMessageId = attachmentService.findAttachmentIdsByMessageIds(messageIds);
-        return messages.map(message -> MessageResponse.from(message, attachmentIdsByMessageId.get(message.getId())));
+        Map<UUID, Attachment> attachmentsByMessageId = attachmentService.findByMessageIds(messageIds);
+        return messages.map(message -> MessageResponse.from(message, attachmentsByMessageId.get(message.getId())));
     }
 }

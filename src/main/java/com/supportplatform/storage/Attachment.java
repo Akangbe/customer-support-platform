@@ -9,6 +9,8 @@ import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 import java.time.Instant;
+import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -27,6 +29,18 @@ import java.util.UUID;
 @Table(name = "attachment")
 @EntityListeners(AuditingEntityListener.class)
 public class Attachment {
+
+    private static final Map<String, String> EXTENSIONS = Map.of(
+            "image/jpeg", ".jpg",
+            "image/png", ".png",
+            "image/webp", ".webp",
+            "application/pdf", ".pdf",
+            "audio/ogg", ".ogg",
+            "audio/mpeg", ".mp3",
+            "audio/mp4", ".m4a",
+            "audio/aac", ".aac",
+            "video/mp4", ".mp4",
+            "video/3gpp", ".3gp");
 
     @Id
     private UUID id;
@@ -93,6 +107,29 @@ public class Attachment {
 
     public String getFileName() {
         return fileName;
+    }
+
+    /**
+     * The name to show and to save the file under. WhatsApp sends no file
+     * name for photos, voice notes and videos, so those get one made from
+     * the type and the id.
+     */
+    public String getDisplayName() {
+        if (fileName != null) {
+            String cleaned = fileName.replaceAll("\\p{Cntrl}", "").strip();
+            if (!cleaned.isEmpty()) {
+                return cleaned;
+            }
+        }
+        // A type can carry parameters: WhatsApp voice notes are "audio/ogg; codecs=opus".
+        String type = contentType.split(";", 2)[0].strip().toLowerCase(Locale.ROOT);
+        String kind = switch (type.split("/", 2)[0]) {
+            case "image" -> "photo";
+            case "audio" -> "audio";
+            case "video" -> "video";
+            default -> "file";
+        };
+        return kind + "-" + id.toString().substring(0, 8) + EXTENSIONS.getOrDefault(type, "");
     }
 
     public long getSizeBytes() {

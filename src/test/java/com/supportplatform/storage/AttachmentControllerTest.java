@@ -1,6 +1,8 @@
 package com.supportplatform.storage;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ContentDisposition;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.mock.web.MockMultipartFile;
 
@@ -18,6 +20,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** Covers storage-domain.md §4, §7: upload, then a presigned URL that actually serves the uploaded bytes back. */
 class AttachmentControllerTest extends AbstractStorageIntegrationTest {
+
+    @Autowired
+    private AttachmentService attachmentService;
 
     @Test
     void uploadingThenReadingReturnsAWorkingPresignedUrl() throws Exception {
@@ -38,6 +43,43 @@ class AttachmentControllerTest extends AbstractStorageIntegrationTest {
 
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(response.body()).isEqualTo(content);
+    }
+
+    @Test
+    void theDownloadUrlSavesTheFileUnderItsOwnName() throws Exception {
+        MockHttpSession owner = registerTenantAndGetSession("Storage Co 3", "Storage Owner 3", "storage-owner-3@example.com", "password123");
+        byte[] content = "%PDF-1.4 test".getBytes(StandardCharsets.UTF_8);
+        String fileName = "Call-up lettér (1).pdf";
+        String attachmentId = uploadAndExtractId(owner, new MockMultipartFile("file", fileName, "application/pdf", content));
+
+        HttpResponse<byte[]> response = download(owner, attachmentId);
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).isEqualTo(content);
+        ContentDisposition disposition = ContentDisposition.parse(response.headers().firstValue("content-disposition").orElseThrow());
+        assertThat(disposition.isAttachment()).isTrue();
+        assertThat(disposition.getFilename()).isEqualTo(fileName);
+    }
+
+    /** WhatsApp gives photos no file name. */
+    @Test
+    void aFileWithoutANameIsSavedWithOneThatOpens() throws Exception {
+        MockHttpSession owner = registerTenantAndGetSession("Storage Co 4", "Storage Owner 4", "storage-owner-4@example.com", "password123");
+        Attachment photo = attachmentService.upload(extractTenantId(owner), "jpeg".getBytes(StandardCharsets.UTF_8), "image/jpeg", null);
+
+        String name = ContentDisposition.parse(download(owner, photo.getId().toString()).headers()
+                .firstValue("content-disposition").orElseThrow()).getFilename();
+
+        assertThat(name).matches("photo-[0-9a-f]{8}\\.jpg");
+        assertThat(new Attachment(photo.getId(), photo.getTenantId(), "k", "audio/ogg; codecs=opus", " ", 1).getDisplayName())
+                .matches("audio-[0-9a-f]{8}\\.ogg");
+    }
+
+    private HttpResponse<byte[]> download(MockHttpSession session, String attachmentId) throws Exception {
+        String body = mockMvc.perform(get("/api/v1/attachments/" + attachmentId).session(session))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        URI url = URI.create(objectMapper.readTree(body).get("downloadUrl").asText());
+        return HttpClient.newHttpClient().send(HttpRequest.newBuilder(url).GET().build(), HttpResponse.BodyHandlers.ofByteArray());
     }
 
     @Test

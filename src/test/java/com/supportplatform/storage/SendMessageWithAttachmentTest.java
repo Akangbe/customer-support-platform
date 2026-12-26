@@ -38,7 +38,11 @@ class SendMessageWithAttachmentTest extends AbstractStorageIntegrationTest {
                 .andExpect(jsonPath("$.attachmentId").value(attachmentId));
 
         mockMvc.perform(get("/api/v1/conversations/" + conversationId + "/messages").session(owner))
-                .andExpect(jsonPath("$.content[1].attachmentId").value(attachmentId));
+                .andExpect(jsonPath("$.content[0].attachment").doesNotExist())
+                .andExpect(jsonPath("$.content[1].attachmentId").value(attachmentId))
+                .andExpect(jsonPath("$.content[1].attachment.fileName").value("photo.jpg"))
+                .andExpect(jsonPath("$.content[1].attachment.contentType").value("image/jpeg"))
+                .andExpect(jsonPath("$.content[1].attachment.sizeBytes").value(10));
     }
 
     @Test

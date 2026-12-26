@@ -54,7 +54,7 @@ class WhatsAppMediaOutboundTest extends AbstractWhatsAppMediaIntegrationTest {
                 .andReturn();
         String attachmentId = objectMapper.readTree(uploadResult.getResponse().getContentAsString()).get("id").asText();
 
-        when(gateway.sendMedia(any(), anyString(), eq("image"), any(URI.class), anyString()))
+        when(gateway.sendMedia(any(), anyString(), eq("image"), any(URI.class), anyString(), anyString()))
                 .thenReturn(SendResult.success("wamid.MEDIAOUT1"));
 
         // sendPending() drains the whole outbox, not just this tenant's — it is
@@ -77,7 +77,7 @@ class WhatsAppMediaOutboundTest extends AbstractWhatsAppMediaIntegrationTest {
 
         outboundMessageSender.sendPending();
 
-        verify(gateway).sendMedia(any(), anyString(), eq("image"), any(URI.class), eq("check this out"));
+        verify(gateway).sendMedia(any(), anyString(), eq("image"), any(URI.class), eq("check this out"), eq("photo.jpg"));
         Message message = messageRepository.findById(messageId).orElseThrow();
         assertThat(message.getStatus()).isEqualTo(MessageStatus.SENT);
         assertThat(message.getWaMessageId()).isEqualTo("wamid.MEDIAOUT1");

@@ -1,6 +1,7 @@
 package com.supportplatform.storage;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.ContentDisposition;
 import org.springframework.stereotype.Component;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
@@ -8,12 +9,14 @@ import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.S3Configuration;
+import software.amazon.awssdk.services.s3.model.CopyObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
 
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 
 /**
@@ -63,13 +66,31 @@ public class R2StorageGateway implements StorageGateway {
     }
 
     @Override
+    public void copy(String fromObjectKey, String toObjectKey) {
+        s3Client.copyObject(CopyObjectRequest.builder()
+                .sourceBucket(bucket).sourceKey(fromObjectKey)
+                .destinationBucket(bucket).destinationKey(toObjectKey)
+                .build());
+    }
+
+    @Override
     public byte[] download(String objectKey) {
         return s3Client.getObjectAsBytes(GetObjectRequest.builder().bucket(bucket).key(objectKey).build()).asByteArray();
     }
 
     @Override
     public URI generatePresignedGetUrl(String objectKey, Duration ttl) {
-        GetObjectRequest getObjectRequest = GetObjectRequest.builder().bucket(bucket).key(objectKey).build();
+        return presign(GetObjectRequest.builder().bucket(bucket).key(objectKey).build(), ttl);
+    }
+
+    @Override
+    public URI generatePresignedDownloadUrl(String objectKey, String fileName, Duration ttl) {
+        String disposition = ContentDisposition.attachment().filename(fileName, StandardCharsets.UTF_8).build().toString();
+        return presign(GetObjectRequest.builder().bucket(bucket).key(objectKey)
+                .responseContentDisposition(disposition).build(), ttl);
+    }
+
+    private URI presign(GetObjectRequest getObjectRequest, Duration ttl) {
         GetObjectPresignRequest presignRequest = GetObjectPresignRequest.builder()
                 .signatureDuration(ttl)
                 .getObjectRequest(getObjectRequest)
