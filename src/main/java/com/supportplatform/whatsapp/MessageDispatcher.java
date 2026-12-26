@@ -103,7 +103,8 @@ class MessageDispatcher {
     private SendResult send(WhatsAppConnection connection, Customer customer, Message message, Attachment attachment) {
         if (attachment != null) {
             URI link = attachmentService.presignedUrlFor(attachment);
-            return gateway.sendMedia(connection, customer.getPhone(), mediaTypeFor(attachment.getContentType()), link, message.getBody());
+            return gateway.sendMedia(connection, customer.getPhone(), mediaTypeFor(attachment.getContentType()), link, message.getBody(),
+                    attachment.getDisplayName());
         }
         if (message.getInteractive() != null) {
             InteractiveContent interactive = messageService.interactiveOf(message);

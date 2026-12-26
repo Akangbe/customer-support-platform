@@ -10,6 +10,7 @@ import com.supportplatform.message.MessageService;
 import com.supportplatform.message.dto.MessageResponse;
 import com.supportplatform.order.OrderChangedEvent;
 import com.supportplatform.order.OrderService;
+import com.supportplatform.storage.Attachment;
 import com.supportplatform.storage.AttachmentService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -69,8 +70,8 @@ public class RealtimeEventListener {
     public void onMessageEvent(MessageEvent event) {
         try {
             Message message = messageService.getWithinTenant(event.tenantId(), event.messageId());
-            UUID attachmentId = attachmentService.findAttachmentIdForMessage(message.getId()).orElse(null);
-            messagingTemplate.convertAndSend(topicFor(event.tenantId(), "messages"), MessageResponse.from(message, attachmentId));
+            Attachment attachment = attachmentService.findByMessageId(message.getId()).orElse(null);
+            messagingTemplate.convertAndSend(topicFor(event.tenantId(), "messages"), MessageResponse.from(message, attachment));
         } catch (Exception e) {
             log.warn("Failed to broadcast message event for {}: {}", event.messageId(), e.getMessage());
         }

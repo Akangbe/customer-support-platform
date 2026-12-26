@@ -197,11 +197,15 @@ public class MetaWhatsAppGateway implements WhatsAppGateway {
     }
 
     @Override
-    public SendResult sendMedia(WhatsAppConnection connection, String toPhone, String mediaType, URI link, String caption) {
+    public SendResult sendMedia(WhatsAppConnection connection, String toPhone, String mediaType, URI link, String caption,
+                                String fileName) {
         Map<String, Object> mediaObject = new HashMap<>();
         mediaObject.put("link", link.toString());
         if (caption != null && !caption.isBlank() && CAPTIONABLE_MEDIA_TYPES.contains(mediaType)) {
             mediaObject.put("caption", caption);
+        }
+        if ("document".equals(mediaType)) {
+            mediaObject.put("filename", fileName);
         }
 
         Map<String, Object> payload = Map.of(

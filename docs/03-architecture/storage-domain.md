@@ -158,14 +158,27 @@ mode.
 
 ```
 GET /api/v1/attachments/{id}
-  → { "url": "https://...presigned...", "expiresAt": "..." }
+  → { "url": "...", "downloadUrl": "...", "expiresAt": "..." }
 ```
+
+Both links are presigned. `url` shows the file; `downloadUrl` makes the
+browser save it under its own name (WhatsApp names no photos, so those get
+`photo-<id>.jpg`). Messages carry the file's name, type and size in
+`attachment`, so a chat can be drawn without a call per file.
 
 Tenant-scoped like everything else (`findByIdAndTenantId`), any
 authenticated tenant member (matches viewing the conversation it
 belongs to). The backend never proxies attachment bytes through
 itself — it hands out a time-boxed URL and steps out of the way,
 matching `system-architecture.md`'s description of the module's job.
+
+### Forwarding a file to another chat
+
+`POST /api/v1/conversations/{id}/messages/forward` with `{ "attachmentId": "..." }`
+sends a file already in the inbox to that conversation's customer. An
+attachment belongs to one message (§2), so the file is copied inside the
+bucket and the copy is sent. The caption stays behind. The 24-hour window and
+the closed-conversation rule apply as for any other message.
 
 ## 8. Testing: MinIO, not real R2
 

@@ -83,7 +83,8 @@ public class MockWhatsAppGateway implements WhatsAppGateway {
     }
 
     @Override
-    public SendResult sendMedia(WhatsAppConnection connection, String toPhone, String mediaType, URI link, String caption) {
+    public SendResult sendMedia(WhatsAppConnection connection, String toPhone, String mediaType, URI link, String caption,
+                                String fileName) {
         log.info("[mock] {} to {}", mediaType, toPhone);
         return SendResult.success(mockMessageId());
     }

@@ -56,6 +56,7 @@ public class AttachmentController {
     public AttachmentUrlResponse get(@AuthenticationPrincipal AuthenticatedPrincipal principal, @PathVariable UUID id) {
         Attachment attachment = attachmentService.getWithinTenant(principal.getTenantId(), id);
         URI url = attachmentService.presignedUrlFor(attachment);
-        return new AttachmentUrlResponse(url.toString(), Instant.now().plus(attachmentService.getPresignedUrlTtl()));
+        URI downloadUrl = attachmentService.presignedDownloadUrlFor(attachment);
+        return new AttachmentUrlResponse(url.toString(), downloadUrl.toString(), Instant.now().plus(attachmentService.getPresignedUrlTtl()));
     }
 }
